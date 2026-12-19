@@ -159,7 +159,7 @@ export async function exportParedeA4Pdf(
 
   const pdf = newA4Pdf(
     filename.replace(/\.pdf$/i, ""),
-    "Calendário de Parede A4 — arte no topo + 12 meses; imprimir só a frente, sem dobra e sem corte",
+    "Calendário de Parede A4 — arte no topo ou de lado + 12 meses; imprimir só a frente, sem dobra e sem corte",
   );
   appendSheetPage(pdf, sheet, quality, true);
 

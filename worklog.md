@@ -1010,3 +1010,49 @@ habilitada, Janeiro vermelho (237 px) + dias azuis (88 px) e grade 4 × 3
 conferida célula a célula (12/12 nomes vermelhos). Gerador ganhou a arte de
 teste `parede.jpg` (1200 × 900, vermelho à esquerda / amarelo à direita —
 arte NÃO quadrada de propósito: na quadrada o giro seria invisível no cover).
+
+## Task 40 — Parede A4 redesenhado: meses maiores e legíveis + arte quadrada DE LADO
+
+**Pedido do usuário:** o parede estava muito simples e os textos de feriados
+muito pequenos — dar um up; e preparar o formato para arte quadrada ficar em
+um dos lados da folha.
+
+**Meses redesenhados (`drawParedeMonth`, novo):** o parede NÃO usa mais o
+`drawMiniMonth` da tenda — nela a legenda de feriados imprimia a ~1,4 mm
+(≈ 4 pt) na grade 4 × 3, ilegível. Desenhador próprio com métricas derivadas
+da LARGURA da célula (com tetos por altura): nome do mês até 62 px (~5 mm) com
+RÉGUA DE DOIS TONS (segmento na cor de destaque + trilho neutro do mês),
+cabeçalho D S T Q Q S S maior, dias até 54 px (3,7–4 mm no uso típico — eram
+2,5 mm) e FERIADO com BOLA cheia na cor de destaque (número em contraste por
+luminância) — domingo segue na cor de destaque. LEGENDA DE FERIADOS ~2× MAIOR
+(33–38 px = 2,8–3,2 mm): data em NEGRITO + nome regular, quebra POR ENTRADA
+inteira (a data nunca se separa do nome), separador " · " esmaecido; para
+caber em 2 linhas a fonte encolhe até 72% antes de aceitar a 3ª. A tenda não
+mudou um pixel (segue em drawMiniMonth): todos os checks dela seguem verdes.
+
+**Layouts de lado:** `ParedeLayout` = topo | esquerda | direita. Arte
+QUADRADA (razão 0,8–1,25) fica DE LADO ocupando a altura toda da folha e os
+12 meses passam para a outra metade em grade 2 × 6 — cada mês fica ~25%
+maior (célula ~658 × 534 vs 552 × 614 do topo). AUTO-DETECÇÃO no upload:
+arte quadrada muda o layout para "esquerda" sozinho, com toast explicando e
+sem sobrescrever escolha manual (só parte do topo). Card "Layout da folha"
+com os 3 lados; slider de LARGURA da arte de lado (60–105 mm, padrão 85)
+substitui o de altura quando o layout é lateral. A banda lateral reusa
+computeArtRect/drawArtRotated/drawArtFooter (rodapé na base da faixa
+vertical), com translate para a lateral direita — o editor vê a MESMA banda
+que imprime. Nos meses, a ordem vira linha a linha: Jan–Fev / Mar–Abr / …
+
+**E2E (97 checks, eram 78):** 19 novos — card de layout com 3 lados; arte
+quadrada troca para a esquerda sozinha; slider de altura SOME e o de largura
+aparece; prévia com verde na lateral esquerda e folgas da grade 2 × 6
+brancas; largura 105 mm recompõe; lado DIREITO espelhado conferido por pixel
+(folgas à esquerda + verde à direita); PDF de lado: arte verde na lateral
+(23,163,74), brecha branca arte/meses, "Janeiro" vermelho na coluna direita
+(794 px), BOLA do feriado 01/01 + domingos vermelhos (789 px), "Dezembro"
+fechando a grade no canto inferior direito (1170 px), 1 página A4; voltar ao
+topo restaura o slider de 120 mm. Gerador ganhou `quadrada.jpg` (1400 × 1400
+verde com faixa escura na base — razão 1,0 dispara o auto-layout).
+
+**Produto:** os 3 layouts saem no mesmo `calendario-parede-a4-AAAA.pdf`
+(1 página A4, imprimir só a frente); subject do PDF agora diz "arte no topo
+ou de lado". Build limpo (tsc + next build) e 97/97 checks verdes.

@@ -202,8 +202,9 @@ function setShadow(ctx: CanvasRenderingContext2D, on: boolean): void {
   ctx.shadowOffsetY = on ? 3 : 0;
 }
 
-/** Reduz a fonte até o texto caber na largura (ou chegar no tamanho mínimo). */
-function fitFont(
+/** Reduz a fonte até o texto caber na largura (ou chegar no tamanho mínimo).
+ * Exportada na Task 40 para o Parede reusar (rótulo "sem arte" da lateral). */
+export function fitFont(
   ctx: CanvasRenderingContext2D,
   text: string,
   weight: number,

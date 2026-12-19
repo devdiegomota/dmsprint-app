@@ -66,6 +66,7 @@ import {
   SCRIM_DEFAULT_MM,
   SCRIM_MAX_MM,
   SCRIM_MIN_MM,
+  SHEET_H_PX,
   SHEET_W_PX,
   a4Filename,
   artWidthPx,
@@ -77,10 +78,19 @@ import {
   PAREDE_ART_H_DEFAULT_MM,
   PAREDE_ART_H_MAX_MM,
   PAREDE_ART_H_MIN_MM,
+  PAREDE_LAYOUT_LABELS,
+  PAREDE_LAYOUT_ORDER,
+  PAREDE_SIDE_W_DEFAULT_MM,
+  PAREDE_SIDE_W_MAX_MM,
+  PAREDE_SIDE_W_MIN_MM,
+  type ParedeLayout,
   PAREDE_SLOT_LABELS,
   composeParedeA4Sheet,
   paredeArtHeightPx,
+  paredeArtIsSquare,
+  paredeArtLabel,
   paredeFilename,
+  paredeSideArtWidthPx,
 } from "@/lib/calendar/compose-parede-a4";
 import { CALENDAR_YEAR } from "@/lib/calendar/dates";
 import { ArtPlacementEditor } from "./art-placement-editor";
@@ -203,6 +213,10 @@ export default function CalendarioPage() {
   const [showYear, setShowYear] = useState(true);
   /** Altura da banda de arte do parede no topo em mm — os meses ocupam o resto. */
   const [artHeightMm, setArtHeightMm] = useState(PAREDE_ART_H_DEFAULT_MM);
+  /** Layout da folha do parede (Task 40): arte no topo ou de lado. */
+  const [paredeLayout, setParedeLayout] = useState<ParedeLayout>("topo");
+  /** Largura da arte DE LADO em mm — os meses 2 × 6 ocupam o resto da largura. */
+  const [sideArtWidthMm, setSideArtWidthMm] = useState(PAREDE_SIDE_W_DEFAULT_MM);
   /** Posicionamento da arte por slot (editor arrastar/zoom). */
   const [placements, setPlacements] = useState<ArtPlacement[]>([
     DEFAULT_PLACEMENT,
@@ -226,13 +240,17 @@ export default function CalendarioPage() {
   const artW = artWidthPx(artWidthMm);
   /** Altura da banda de arte do parede em px — editor e PDF usam a mesma. */
   const paredeArtH = paredeArtHeightPx(artHeightMm);
+  /** Layout de lado (esquerda/direita) — arte ocupa a altura toda da folha. */
+  const isParedeSide = isParede && paredeLayout !== "topo";
+  /** Largura da arte de lado em px de impressão — editor e PDF usam a mesma. */
+  const paredeSideArtW = paredeSideArtWidthPx(sideArtWidthMm);
   const slotCount = isA4
     ? A4_SLOT_LABELS.length
     : isParede
       ? PAREDE_SLOT_LABELS.length
       : PANEL_COUNT;
   const slotLabel = (i: number) =>
-    isA4 ? A4_SLOT_LABELS[i] : isParede ? PAREDE_SLOT_LABELS[i] : panelLabel(i);
+    isA4 ? A4_SLOT_LABELS[i] : isParede ? paredeArtLabel(paredeLayout) : panelLabel(i);
   const filled = thumbs.slice(0, slotCount).filter(Boolean).length;
   const allFilled = filled === slotCount;
   const note = qualityNote(artsRef.current[selected], isA4 ? artWidthMm : 210);
@@ -274,6 +292,21 @@ export default function CalendarioPage() {
     setStyle((s) => ({ ...s, ...artColorsAll(extractDominantColor(art)) }));
   };
 
+  /** Arte QUADRADA no parede (Task 40): muda o layout para a arte de lado
+   * (esquerda) automaticamente — os 12 meses passam para a grade 2 × 6 e
+   * ficam ~25% maiores. Só troca partindo do topo (não sobrescreve escolha
+   * manual do usuário); dá um aviso explicando onde desfazer. */
+  const maybeSideLayout = (art: HTMLCanvasElement) => {
+    if (isParede && paredeLayout === "topo" && paredeArtIsSquare(art)) {
+      setParedeLayout("esquerda");
+      toast({
+        title: "Arte quadrada — folha mudou para a arte à esquerda",
+        description:
+          "No layout de lado os 12 meses ficam maiores (grade 2 × 6). Troque o lado ou volte ao topo no card Layout da folha.",
+      });
+    }
+  };
+
   const handleFiles = useCallback(
     async (files: FileList, replaceSlot: number | null) => {
       const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
@@ -292,7 +325,10 @@ export default function CalendarioPage() {
           setPlacements((prev) =>
             prev.map((p, i) => (i === replaceSlot ? DEFAULT_PLACEMENT : p)),
           );
-          if (replaceSlot === 0) applyArtColors(art);
+          if (replaceSlot === 0) {
+            applyArtColors(art);
+            maybeSideLayout(art);
+          }
           setSelected(replaceSlot);
           setVersion((v) => v + 1);
           return;
@@ -304,7 +340,10 @@ export default function CalendarioPage() {
           if (slot >= slotCount) break;
           const art = await fileToCanvas(file);
           artsRef.current[slot] = art;
-          if (slot === 0) applyArtColors(art);
+          if (slot === 0) {
+            applyArtColors(art);
+            maybeSideLayout(art);
+          }
           const idx = slot;
           setThumbs((prev) => {
             const next = [...prev];
@@ -333,7 +372,7 @@ export default function CalendarioPage() {
         });
       }
     },
-    [toast, isA4, slotCount],
+    [toast, isA4, isParede, paredeLayout, slotCount],
   );
 
   // Prévia — recomposta ao trocar arte, painel, formato, estilo, ano, pé ou
@@ -366,7 +405,9 @@ export default function CalendarioPage() {
           }
         } else if (isParede) {
           const sheet = composeParedeA4Sheet(artsRef.current[0], style, {
+            layout: paredeLayout,
             artHeightMm,
+            sideArtWidthMm,
             scrimMm,
             showTitle,
             showYear,
@@ -394,7 +435,7 @@ export default function CalendarioPage() {
       alive = false;
       clearTimeout(timer);
     };
-  }, [selected, style, version, isA4, isParede, footMm, artWidthMm, artHeightMm, scrimMm, showTitle, showYear, year, placements]);
+  }, [selected, style, version, isA4, isParede, footMm, artWidthMm, artHeightMm, paredeLayout, sideArtWidthMm, scrimMm, showTitle, showYear, year, placements]);
 
   const handleExtractColor = () => {
     // No A4 único a referência é a arte da frente; nos 13 cartões, a do painel aberto.
@@ -431,8 +472,8 @@ export default function CalendarioPage() {
     } else if (isParede) {
       if (!artsRef.current[0]) {
         toast({
-          title: "Falta a arte do topo",
-          description: "Envie a arte que vai no topo da folha — os 12 meses são gerados pelo app.",
+          title: `Falta a ${paredeArtLabel(paredeLayout).toLowerCase()}`,
+          description: "Envie a arte da folha — os 12 meses são gerados pelo app.",
           variant: "destructive",
         });
         return;
@@ -474,7 +515,9 @@ export default function CalendarioPage() {
         });
       } else if (isParede) {
         const sheet = composeParedeA4Sheet(artsRef.current[0], style, {
+          layout: paredeLayout,
           artHeightMm,
+          sideArtWidthMm,
           scrimMm,
           showTitle,
           showYear,
@@ -766,8 +809,8 @@ export default function CalendarioPage() {
               <CardContent>
                 <ArtPlacementEditor
                   art={artsRef.current[selected]}
-                  bandW={isParede ? SHEET_W_PX : artW}
-                  bandH={isParede ? paredeArtH : legH}
+                  bandW={isParede ? (isParedeSide ? paredeSideArtW : SHEET_W_PX) : artW}
+                  bandH={isParede ? (isParedeSide ? SHEET_H_PX : paredeArtH) : legH}
                   placement={placements[selected] ?? DEFAULT_PLACEMENT}
                   onChange={(p) =>
                     setPlacements((prev) => prev.map((x, i) => (i === selected ? p : x)))
@@ -852,6 +895,35 @@ export default function CalendarioPage() {
           {isParede && (
             <Card>
               <CardHeader className="pb-3">
+                <CardTitle className="text-base">Layout da folha</CardTitle>
+                <CardDescription>
+                  Arte quadrada fica melhor de lado: os 12 meses passam para a outra metade em
+                  grade 2 × 6 e ficam ~25% maiores. Ao enviar uma arte quadrada o app muda para
+                  a esquerda sozinho — daí é só escolher aqui se preferir o outro lado ou o topo.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid grid-cols-3 gap-2">
+                {PAREDE_LAYOUT_ORDER.map((l) => (
+                  <button
+                    key={l}
+                    type="button"
+                    data-testid={`layout-${l}`}
+                    aria-pressed={paredeLayout === l}
+                    onClick={() => setParedeLayout(l)}
+                    className={`rounded-md border-2 p-3 text-left transition ${
+                      paredeLayout === l ? "border-primary bg-primary/5" : "border-border hover:border-ring"
+                    }`}
+                  >
+                    <span className="block text-sm font-semibold">{PAREDE_LAYOUT_LABELS[l]}</span>
+                  </button>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          {isParede && paredeLayout === "topo" && (
+            <Card>
+              <CardHeader className="pb-3">
                 <CardTitle className="text-base">Altura da área da arte</CardTitle>
                 <CardDescription>
                   A faixa do topo que leva a arte — os 12 meses abaixo ocupam o resto da folha.
@@ -879,6 +951,42 @@ export default function CalendarioPage() {
                 <p className="text-xs text-muted-foreground">
                   Padrão de {PAREDE_ART_H_DEFAULT_MM} mm. Mais alta = mais destaque para a arte e
                   meses menores; mais baixa = meses maiores e mais legíveis de longe.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
+          {isParedeSide && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Largura da área da arte</CardTitle>
+                <CardDescription>
+                  A faixa vertical leva a arte pela altura toda da folha — os 12 meses em grade
+                  2 × 6 ocupam o resto da largura.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-2">
+                <input
+                  id="art-side-width-range"
+                  type="range"
+                  min={PAREDE_SIDE_W_MIN_MM}
+                  max={PAREDE_SIDE_W_MAX_MM}
+                  step={1}
+                  value={sideArtWidthMm}
+                  onChange={(e) => setSideArtWidthMm(Number(e.target.value))}
+                  className="w-full accent-primary"
+                  aria-label="Largura da área da arte em milímetros"
+                />
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>{PAREDE_SIDE_W_MIN_MM} mm</span>
+                  <span className="text-sm font-semibold text-foreground">
+                    {fmtMm(sideArtWidthMm)} mm
+                  </span>
+                  <span>{PAREDE_SIDE_W_MAX_MM} mm</span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Padrão de {PAREDE_SIDE_W_DEFAULT_MM} mm. Mais larga = mais arte e meses menores;
+                  mais estreita = meses maiores e mais legíveis de longe.
                 </p>
               </CardContent>
             </Card>
@@ -1162,7 +1270,9 @@ export default function CalendarioPage() {
               {isA4
                 ? "A folha sai com a metade de cima de cabeça para baixo (o verso da tenda) — é assim mesmo, é impressa frente-e-verso."
                 : isParede
-                  ? "A arte no topo e os 12 meses em grade — a folha sai exatamente assim: sem dobra e sem corte."
+                  ? isParedeSide
+                    ? "A arte de lado e os 12 meses na outra metade em grade 2 × 6 — a folha sai exatamente assim: sem dobra e sem corte."
+                    : "A arte no topo e os 12 meses em grade — a folha sai exatamente assim: sem dobra e sem corte."
                   : selected === 0
                     ? `Capa com o título e o ano ${CALENDAR_YEAR}.`
                     : selected < PANEL_COUNT
@@ -1215,13 +1325,13 @@ export default function CalendarioPage() {
                 {isA4
                   ? "1 página A4 (300 DPI): a folha completa — frente Jan–Jun, verso Jul–Dez de cabeça para baixo e aba do pé. Imprima frente-e-verso, virar pela borda longa."
                   : isParede
-                    ? "1 página A4 (300 DPI): arte no topo + os 12 meses em grade. Imprima só a frente — sem dobra e sem corte."
+                    ? "1 página A4 (300 DPI): arte no topo ou de lado + os 12 meses em grade. Imprima só a frente — sem dobra e sem corte."
                     : "13 folhas A4 (300 DPI): capa + 12 meses, cada uma com o mês seguinte no verso."}
                 {!canExport &&
                   (isA4
                     ? " Falta a arte da frente."
                     : isParede
-                      ? " Falta a arte do topo."
+                      ? ` Falta a ${paredeArtLabel(paredeLayout).toLowerCase()}.`
                       : ` Faltam ${slotCount - filled} artes.`)}
               </CardDescription>
             </CardHeader>

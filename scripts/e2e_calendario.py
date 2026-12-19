@@ -16,9 +16,13 @@ Formato "13 cartões": troca de formato, 13 artes, prévia capa/março, PDF de
 Formato "Parede A4" (Task 39): arte no topo + 12 meses em grade 4 × 3, 1 slot,
 altura da arte ajustável, GIRAR 90° validado por pixel (vermelho/amarelo antes
 e depois na prévia e no PDF rasterizado) e meses vermelhos/azuis no PDF.
+Task 40: meses do parede redesenhados (legenda de feriados ~2× maior, feriado
+com bola cheia, régua de dois tons) e layouts DE LADO para arte quadrada —
+upload quadrado troca para "Arte à esquerda" sozinho, lado direito espelha,
+slider de largura da faixa lateral e PDF próprio validado por pixel.
 
-Saídas: /tmp/render/cal-e2e-*.png (prévias), /tmp/cal-a4.pdf, /tmp/cal-teste.pdf
-e /tmp/cal-parede.pdf.
+Saídas: /tmp/render/cal-e2e-*.png (prévias), /tmp/cal-a4.pdf, /tmp/cal-teste.pdf,
+/tmp/cal-parede.pdf e /tmp/cal-parede-lado.pdf.
 """
 
 import glob
@@ -36,6 +40,7 @@ ARTES = sorted(glob.glob("/tmp/cal-artes/*.jpg"))
 PDF_A4 = "/tmp/cal-a4.pdf"
 PDF_13 = "/tmp/cal-teste.pdf"
 PDF_PAREDE = "/tmp/cal-parede.pdf"
+PDF_PAREDE_LADO = "/tmp/cal-parede-lado.pdf"
 
 falhas = []
 
@@ -524,6 +529,95 @@ with sync_playwright() as p:
            f"PDF parede: arte girada — vermelho no TOPO da banda {topo}")
     checar(base[0] > 180 and base[1] > 150 and base[2] < 140,
            f"PDF parede: arte girada — amarelo na parte de baixo {base}")
+
+    # ============ Task 40: meses maiores + layouts de lado (arte quadrada) ====
+    txt = page.locator("main").inner_text()
+    checar("Layout da folha" in txt and "Arte à esquerda" in txt and "Arte à direita" in txt,
+           "card 'Layout da folha' com os 3 lados (Task 40)")
+    checar(page.locator("[data-testid='layout-topo']").get_attribute("aria-pressed") == "true",
+           "layout padrão do parede é 'Arte no topo'")
+
+    # Arte QUADRADA (1400×1400, verde): o upload troca o layout sozinho — os
+    # 12 meses passam para a grade 2 × 6 na metade direita.
+    single.set_input_files("/tmp/cal-artes/quadrada.jpg")
+    page.wait_for_timeout(2500)
+    checar(page.locator("[data-testid='layout-esquerda']").get_attribute("aria-pressed") == "true",
+           "arte quadrada muda o layout para 'Arte à esquerda' automaticamente")
+    checar(page.locator("#art-height-range").count() == 0, "slider de altura some no layout de lado")
+    checar(page.locator("#art-side-width-range").count() == 1,
+           "slider de LARGURA da arte aparece no layout de lado")
+
+    # Prévia: verde (arte) na lateral esquerda; cruz das folgas da grade 2 × 6 branca.
+    px_esq = previa_rgb(0.16, 0.5)
+    checar(px_esq[0] < 130 and px_esq[1] > 90 and px_esq[2] < 140,
+           f"arte quadrada ocupa a lateral esquerda da prévia {tuple(px_esq)}")
+    px_dir = previa_rgb(0.70, 0.177)
+    checar(sum(px_dir) > 600, f"área dos meses à direita, branca nas folgas {tuple(px_dir)}")
+
+    # Cores de teste de novo (o upload da quadrada re-extraiu as cores da arte).
+    set_color_input(page, "#month-color", "#ff0000")
+    set_color_input(page, "#day-color", "#0000ff")
+    page.wait_for_timeout(700)
+
+    # Largura da arte de lado ajustável: 105 mm recompõe; de volta ao padrão 85.
+    src_w0 = previa.get_attribute("src")
+    page.locator("#art-side-width-range").focus()
+    page.keyboard.press("End")
+    page.wait_for_timeout(900)
+    checar(previa.get_attribute("src") != src_w0, "largura em 105 mm recompõe a prévia (lado)")
+    for _ in range(20):  # 105 − 20 × 1 = 85 mm
+        page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(900)
+
+    # Direita: espelha a folha — meses à esquerda, arte verde à direita.
+    page.locator("[data-testid='layout-direita']").click()
+    page.wait_for_timeout(900)
+    checar(page.locator("[data-testid='layout-direita']").get_attribute("aria-pressed") == "true",
+           "botão 'Arte à direita' seleciona o layout espelhado")
+    px_inv = previa_rgb(0.298, 0.177)
+    px_art = previa_rgb(0.84, 0.5)
+    checar(sum(px_inv) > 600, f"meses agora à esquerda (folgas brancas) {tuple(px_inv)}")
+    checar(px_art[0] < 130 and px_art[1] > 90 and px_art[2] < 140,
+           f"arte agora na lateral direita {tuple(px_art)}")
+
+    # PDF do layout de lado (de volta à esquerda): arte verde à esquerda +
+    # meses à direita com 'Janeiro' vermelho, BOLA do feriado 01/01 e
+    # 'Dezembro' fechando a grade 2 × 6 no canto inferior direito.
+    page.locator("[data-testid='layout-esquerda']").click()
+    page.wait_for_timeout(900)
+    with page.expect_download(timeout=180000) as dl:
+        page.get_by_role("button", name="Gerar PDF e baixar").click()
+    dl.value.save_as(PDF_PAREDE_LADO)
+    r = PdfReader(PDF_PAREDE_LADO)
+    checar(len(r.pages) == 1, f"1 página no PDF do parede de lado (encontradas: {len(r.pages)})")
+    box = r.pages[0].mediabox
+    checar(abs(float(box.width) - 595.28) < 1 and abs(float(box.height) - 841.89) < 1,
+           f"página A4 em pontos no PDF de lado ({float(box.width):.1f} × {float(box.height):.1f})")
+    subprocess.run(["pdftoppm", "-r", "150", "-jpeg", "-jpegopt", "quality=95",
+                    PDF_PAREDE_LADO, "/tmp/render/cal-lado"], check=True)
+    pag = "/tmp/render/cal-lado-1.jpg"
+    im = Image.open(pag).convert("RGB")
+    arte_px = im.getpixel((125, 875))   # lateral esquerda = arte (85 mm ≈ 502 px @150 DPI)
+    brecha = im.getpixel((513, 875))    # entre o fim da arte (502) e os meses (530): branco
+    checar(arte_px[0] < 130 and arte_px[1] > 90 and arte_px[2] < 140,
+           f"PDF lado: arte verde ocupa a lateral esquerda {arte_px}")
+    checar(sum(brecha) > 700, f"PDF lado: brecha branca entre a arte e os meses {brecha}")
+    jane_box = (528, 36, 700, 80)       # "Janeiro" do 1º mês (meses começam ≈ x 530 @150)
+    jane_verm = conta_cor(pag, jane_box, "#ff0000", 70)
+    checar(jane_verm > 15, f"PDF lado: 'Janeiro' vermelho na coluna da direita ({jane_verm} px)")
+    grade_box = (528, 90, 1010, 300)    # grade de janeiro: dias azuis + bolas/domingos vermelhos
+    bola_verm = conta_cor(pag, grade_box, "#ff0000", 70)
+    checar(bola_verm > 300, f"PDF lado: feriado 01/01 com bola cheia + domingos vermelhos ({bola_verm} px)")
+    dez_box = (860, 1435, 1180, 1495)   # "Dezembro" na 6ª linha, 2ª coluna da grade 2 × 6
+    dez_verm = conta_cor(pag, dez_box, "#ff0000", 70)
+    checar(dez_verm > 15, f"PDF lado: 'Dezembro' fecha a grade 2 × 6 no canto inferior ({dez_verm} px)")
+
+    # Voltar ao topo: slider de altura volta (o layout NÃO re-troca sem upload novo).
+    page.locator("[data-testid='layout-topo']").click()
+    page.wait_for_timeout(700)
+    checar(page.locator("#art-height-range").count() == 1
+           and page.locator("#art-height-range").input_value() == "120",
+           "voltar ao 'Arte no topo' restaura o slider de altura (120 mm)")
 
     checar(not erros_console, f"sem erros de página ({erros_console[:2]})")
     browser.close()

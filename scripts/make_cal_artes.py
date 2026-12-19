@@ -47,4 +47,12 @@ d = ImageDraw.Draw(im)
 d.rectangle((600, 0, 1200, 900), fill=(253, 216, 53))
 im.save(f"{OUT}/parede.jpg", quality=92)
 
-print(f"14 artes em {OUT}")
+# Quadrada (Task 40): 1400×1400 verde liso com faixa escura na base — razão 1,0
+# dispara o AUTO-LAYOUT de lado no Parede; o verde é fácil de decidir por pixel
+# na prévia e no PDF rasterizado ("arte à esquerda/direita").
+im = Image.new("RGB", (1400, 1400), (22, 163, 74))
+d = ImageDraw.Draw(im)
+d.rectangle((0, 1050, 1400, 1400), fill=(6, 78, 44))
+im.save(f"{OUT}/quadrada.jpg", quality=92)
+
+print(f"15 artes em {OUT}")
