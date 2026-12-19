@@ -53,7 +53,7 @@ import {
   panelLabel,
   type CalendarStyle,
 } from "@/lib/calendar/compose";
-import { exportCalendarPdf, exportTendaA4Pdf } from "@/lib/calendar/pdf";
+import { exportCalendarPdf, exportParedeA4Pdf, exportTendaA4Pdf } from "@/lib/calendar/pdf";
 import {
   A4_SLOT_LABELS,
   ART_W_DEFAULT_MM,
@@ -66,12 +66,22 @@ import {
   SCRIM_DEFAULT_MM,
   SCRIM_MAX_MM,
   SCRIM_MIN_MM,
+  SHEET_W_PX,
   a4Filename,
   artWidthPx,
   composeTendaA4Sheet,
   legHeightPx,
   type ArtPlacement,
 } from "@/lib/calendar/compose-tenda-a4";
+import {
+  PAREDE_ART_H_DEFAULT_MM,
+  PAREDE_ART_H_MAX_MM,
+  PAREDE_ART_H_MIN_MM,
+  PAREDE_SLOT_LABELS,
+  composeParedeA4Sheet,
+  paredeArtHeightPx,
+  paredeFilename,
+} from "@/lib/calendar/compose-parede-a4";
 import { CALENDAR_YEAR } from "@/lib/calendar/dates";
 import { ArtPlacementEditor } from "./art-placement-editor";
 
@@ -83,8 +93,9 @@ const YEARS = [2026, 2027, 2028, 2029, 2030];
 /** Formata mm aceitando meios (108,5). */
 const fmtMm = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1).replace(".", ","));
 
-/** Formatos do calendário: folha única completa ou 13 cartões (1 por mês). */
-type CalFormat = "a4" | "cartoes";
+/** Formatos do calendário: folha única completa, 13 cartões (1 por mês) ou
+ * parede A4 (arte no topo + 12 meses, Task 39). */
+type CalFormat = "a4" | "cartoes" | "parede";
 
 /** Campos de cor de texto, na ordem da UI. A paleta da arte e o conta-gotas
  *  aplicam ao último campo tocado (colorTarget); a extração da arte pinta os
@@ -190,6 +201,8 @@ export default function CalendarioPage() {
   /** Título/ano sobre a arte ocultáveis — arte do cliente pode já trazê-los. */
   const [showTitle, setShowTitle] = useState(true);
   const [showYear, setShowYear] = useState(true);
+  /** Altura da banda de arte do parede no topo em mm — os meses ocupam o resto. */
+  const [artHeightMm, setArtHeightMm] = useState(PAREDE_ART_H_DEFAULT_MM);
   /** Posicionamento da arte por slot (editor arrastar/zoom). */
   const [placements, setPlacements] = useState<ArtPlacement[]>([
     DEFAULT_PLACEMENT,
@@ -206,17 +219,26 @@ export default function CalendarioPage() {
   const multiInputRef = useRef<HTMLInputElement>(null);
 
   const isA4 = format === "a4";
+  const isParede = format === "parede";
   const legH = legHeightPx(footMm).leg;
   const faceMm = (297 - footMm) / 2;
   /** Largura da faixa de arte em px de impressão — editor e PDF usam a mesma. */
   const artW = artWidthPx(artWidthMm);
-  const slotCount = isA4 ? A4_SLOT_LABELS.length : PANEL_COUNT;
-  const slotLabel = (i: number) => (isA4 ? A4_SLOT_LABELS[i] : panelLabel(i));
+  /** Altura da banda de arte do parede em px — editor e PDF usam a mesma. */
+  const paredeArtH = paredeArtHeightPx(artHeightMm);
+  const slotCount = isA4
+    ? A4_SLOT_LABELS.length
+    : isParede
+      ? PAREDE_SLOT_LABELS.length
+      : PANEL_COUNT;
+  const slotLabel = (i: number) =>
+    isA4 ? A4_SLOT_LABELS[i] : isParede ? PAREDE_SLOT_LABELS[i] : panelLabel(i);
   const filled = thumbs.slice(0, slotCount).filter(Boolean).length;
   const allFilled = filled === slotCount;
   const note = qualityNote(artsRef.current[selected], isA4 ? artWidthMm : 210);
-  /** No A4 único, só a arte da frente é obrigatória (a do verso repete a frente). */
-  const canExport = isA4 ? Boolean(thumbs[0]) : allFilled;
+  /** No A4 único e no parede, só a arte principal é obrigatória (no A4, o
+   * verso repete a frente; no parede há uma arte só). */
+  const canExport = isA4 || isParede ? Boolean(thumbs[0]) : allFilled;
 
   const switchFormat = (next: CalFormat) => {
     setFormat(next);
@@ -342,6 +364,20 @@ export default function CalendarioPage() {
             setPreview(url);
             setPreviewError(null);
           }
+        } else if (isParede) {
+          const sheet = composeParedeA4Sheet(artsRef.current[0], style, {
+            artHeightMm,
+            scrimMm,
+            showTitle,
+            showYear,
+            year,
+            placement: placements[0],
+          });
+          const url = sheet.toDataURL("image/jpeg", 0.9);
+          if (alive) {
+            setPreview(url);
+            setPreviewError(null);
+          }
         } else {
           const face = composeFace(selected, artsRef.current[selected], style);
           const url = face.toDataURL("image/jpeg", 0.9);
@@ -358,7 +394,7 @@ export default function CalendarioPage() {
       alive = false;
       clearTimeout(timer);
     };
-  }, [selected, style, version, isA4, footMm, artWidthMm, scrimMm, showTitle, showYear, year, placements]);
+  }, [selected, style, version, isA4, isParede, footMm, artWidthMm, artHeightMm, scrimMm, showTitle, showYear, year, placements]);
 
   const handleExtractColor = () => {
     // No A4 único a referência é a arte da frente; nos 13 cartões, a do painel aberto.
@@ -388,6 +424,15 @@ export default function CalendarioPage() {
         toast({
           title: "Falta a arte da frente",
           description: "Envie a arte da frente (Jan–Jun). Se não enviar outra, o verso repete a mesma arte.",
+          variant: "destructive",
+        });
+        return;
+      }
+    } else if (isParede) {
+      if (!artsRef.current[0]) {
+        toast({
+          title: "Falta a arte do topo",
+          description: "Envie a arte que vai no topo da folha — os 12 meses são gerados pelo app.",
           variant: "destructive",
         });
         return;
@@ -426,6 +471,28 @@ export default function CalendarioPage() {
           title: "PDF gerado com sucesso",
           description:
             "1 página A4 (folha frente-e-verso) — o download começou. Imprima frente-e-verso (virar pela borda longa) e mande vincar nas medidas do card Como imprimir.",
+        });
+      } else if (isParede) {
+        const sheet = composeParedeA4Sheet(artsRef.current[0], style, {
+          artHeightMm,
+          scrimMm,
+          showTitle,
+          showYear,
+          year,
+          placement: placements[0],
+        });
+        setExportProgress(60);
+        await tick();
+        const result = await exportParedeA4Pdf(sheet, {
+          filename: paredeFilename(year),
+          quality: 0.95,
+        });
+        setPdfBlob(result.blob);
+        setExportProgress(100);
+        toast({
+          title: "PDF gerado com sucesso",
+          description:
+            "1 página A4 — o download começou. Imprima só a frente (250–300 g), sem dobra e sem corte: a folha inteira é o calendário.",
         });
       } else {
         const faces: HTMLCanvasElement[] = [];
@@ -472,11 +539,17 @@ export default function CalendarioPage() {
               product: "calendario-tenda-a4",
               productName: "Calendário Tenda A4 (com pé)",
             }
-          : {
-              name: "calendario-tenda-2027.pdf",
-              product: "calendario-tenda",
-              productName: "Calendário de Mesa Tenda",
-            },
+          : isParede
+            ? {
+                name: paredeFilename(year),
+                product: "calendario-parede-a4",
+                productName: "Calendário de Parede A4",
+              }
+            : {
+                name: "calendario-tenda-2027.pdf",
+                product: "calendario-tenda",
+                productName: "Calendário de Mesa Tenda",
+              },
         setUploadProgress,
       );
       toast({
@@ -509,13 +582,15 @@ export default function CalendarioPage() {
             </Button>
             <h1 className="flex items-center gap-2 text-base font-semibold sm:text-lg">
               <CalendarDays className="h-5 w-5 text-primary" />
-              Calendário de Mesa Tenda {year}
+              Calendário {isParede ? "de Parede" : "de Mesa Tenda"} {year}
             </h1>
           </div>
           <p className="hidden text-xs text-muted-foreground sm:block">
             {isA4
               ? "1 folha A4 frente-e-verso · tenda com pé · 2 vincos"
-              : "Tenda A5 · 1 por folha A4 · dobra no meio"}
+              : isParede
+                ? "1 folha A4 · arte no topo + 12 meses · sem dobra"
+                : "Tenda A5 · 1 por folha A4 · dobra no meio"}
           </p>
         </div>
       </header>
@@ -526,7 +601,9 @@ export default function CalendarioPage() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Formato</CardTitle>
-              <CardDescription>Os dois saem do mesmo jeito: dobra no meio, sem corte.</CardDescription>
+              <CardDescription>
+                Três produtos, um só fluxo: envie a arte e personalize tudo.
+              </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-2">
               <button
@@ -546,10 +623,24 @@ export default function CalendarioPage() {
               </button>
               <button
                 type="button"
-                onClick={() => switchFormat("cartoes")}
-                aria-pressed={!isA4}
+                onClick={() => switchFormat("parede")}
+                aria-pressed={isParede}
                 className={`rounded-md border-2 p-3 text-left transition ${
-                  !isA4 ? "border-primary bg-primary/5" : "border-border hover:border-ring"
+                  isParede ? "border-primary bg-primary/5" : "border-border hover:border-ring"
+                }`}
+              >
+                <span className="block text-sm font-semibold">Parede A4</span>
+                <span className="block text-xs text-muted-foreground">
+                  1 folha com a arte do cliente no topo e os 12 meses abaixo em grade — imprima
+                  só a frente, sem dobra e sem corte: a folha inteira é o calendário de parede.
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => switchFormat("cartoes")}
+                aria-pressed={format === "cartoes"}
+                className={`rounded-md border-2 p-3 text-left transition ${
+                  format === "cartoes" ? "border-primary bg-primary/5" : "border-border hover:border-ring"
                 }`}
               >
                 <span className="block text-sm font-semibold">13 cartões</span>
@@ -566,11 +657,13 @@ export default function CalendarioPage() {
               <CardDescription>
                 {isA4
                   ? "Frente e verso. Sem arte no verso, a frente é repetida automaticamente."
-                  : "Capa + 12 meses. \u0022Enviar várias\u0022 preenche em ordem alfabética dos arquivos."}
+                  : isParede
+                    ? "A arte do topo da folha — os 12 meses são gerados pelo app."
+                    : "Capa + 12 meses. \u0022Enviar várias\u0022 preenche em ordem alfabética dos arquivos."}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              <div className={isA4 ? "grid grid-cols-2 gap-2" : "grid grid-cols-3 gap-2"}>
+              <div className={isA4 ? "grid grid-cols-2 gap-2" : isParede ? "grid grid-cols-1 gap-2" : "grid grid-cols-3 gap-2"}>
                 {Array.from({ length: slotCount }, (_, i) => {
                   const thumb = thumbs[i];
                   const active = selected === i;
@@ -588,12 +681,22 @@ export default function CalendarioPage() {
                         <img
                           src={thumb}
                           alt=""
-                          className={isA4 ? "aspect-[3/4] w-full object-cover" : "aspect-[210/148.5] w-full object-cover"}
+                          className={
+                            isA4
+                              ? "aspect-[3/4] w-full object-cover"
+                              : isParede
+                                ? "aspect-[210/120] w-full object-cover"
+                                : "aspect-[210/148.5] w-full object-cover"
+                          }
                         />
                       ) : (
                         <span
                           className={`flex ${
-                            isA4 ? "aspect-[3/4]" : "aspect-[210/148.5]"
+                            isA4
+                              ? "aspect-[3/4]"
+                              : isParede
+                                ? "aspect-[210/120]"
+                                : "aspect-[210/148.5]"
                           } w-full items-center justify-center border-dashed bg-muted/50 text-muted-foreground`}
                         >
                           <Upload className="h-4 w-4" />
@@ -652,19 +755,19 @@ export default function CalendarioPage() {
             </CardContent>
           </Card>
 
-          {isA4 && thumbs[selected] && artsRef.current[selected] && (
+          {(isA4 || isParede) && thumbs[selected] && artsRef.current[selected] && (
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">Ajuste da arte — {slotLabel(selected)}</CardTitle>
                 <CardDescription>
-                  Posicione, recorte e dê zoom na arte exatamente onde ela vai imprimir.
+                  Posicione, recorte, dê zoom e gire a arte exatamente onde ela vai imprimir.
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <ArtPlacementEditor
                   art={artsRef.current[selected]}
-                  bandW={artW}
-                  bandH={legH}
+                  bandW={isParede ? SHEET_W_PX : artW}
+                  bandH={isParede ? paredeArtH : legH}
                   placement={placements[selected] ?? DEFAULT_PLACEMENT}
                   onChange={(p) =>
                     setPlacements((prev) => prev.map((x, i) => (i === selected ? p : x)))
@@ -746,7 +849,42 @@ export default function CalendarioPage() {
             </Card>
           )}
 
-          {isA4 && (
+          {isParede && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Altura da área da arte</CardTitle>
+                <CardDescription>
+                  A faixa do topo que leva a arte — os 12 meses abaixo ocupam o resto da folha.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-2">
+                <input
+                  id="art-height-range"
+                  type="range"
+                  min={PAREDE_ART_H_MIN_MM}
+                  max={PAREDE_ART_H_MAX_MM}
+                  step={1}
+                  value={artHeightMm}
+                  onChange={(e) => setArtHeightMm(Number(e.target.value))}
+                  className="w-full accent-primary"
+                  aria-label="Altura da área da arte em milímetros"
+                />
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>{PAREDE_ART_H_MIN_MM} mm</span>
+                  <span className="text-sm font-semibold text-foreground">
+                    {fmtMm(artHeightMm)} mm
+                  </span>
+                  <span>{PAREDE_ART_H_MAX_MM} mm</span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Padrão de {PAREDE_ART_H_DEFAULT_MM} mm. Mais alta = mais destaque para a arte e
+                  meses menores; mais baixa = meses maiores e mais legíveis de longe.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
+          {(isA4 || isParede) && (
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">Rodapé da arte</CardTitle>
@@ -802,7 +940,7 @@ export default function CalendarioPage() {
                   Sombra padrão de {SCRIM_DEFAULT_MM} mm; em 0 mm ela some. Sem título e ano, a
                   sombra não é aplicada — a arte aparece inteira, do jeito que o cliente mandou.
                   Se os textos ficarem difíceis de ler, ajuste a cor dos textos gerais na seção
-                  Estilo. Vale para frente e verso.
+                  Estilo. {isA4 ? "Vale para frente e verso." : "Vale para a arte do topo."}
                 </p>
               </CardContent>
             </Card>
@@ -832,6 +970,18 @@ export default function CalendarioPage() {
                     Jan–Jun, traseira com Jul–Dez, pé firme na mesa.
                   </p>
                 </>
+              ) : isParede ? (
+                <>
+                  <p>
+                    1. Imprima em escala 100%, <strong>só a frente</strong>, em papel de 250–300 g
+                    (ou mande plastificar para durar o ano na parede).
+                  </p>
+                  <p>
+                    2. Sem dobra e sem corte: a folha inteira é o calendário — um furo no topo e
+                    um cordão, ou fita dupla-face, e está na parede.
+                  </p>
+                  <p>3. Faça UMA folha de teste antes de rodar a tiragem.</p>
+                </>
               ) : (
                 <>
                   <p>1. Imprima em escala 100% (sem ajustar à página), só a frente do papel.</p>
@@ -858,7 +1008,9 @@ export default function CalendarioPage() {
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-2">
-                <Label htmlFor="cover-title">{isA4 ? "Título (sobre a arte)" : "Título da capa"}</Label>
+                <Label htmlFor="cover-title">
+                  {isA4 || isParede ? "Título (sobre a arte)" : "Título da capa"}
+                </Label>
                 <Input
                   id="cover-title"
                   value={style.coverTitle}
@@ -885,7 +1037,7 @@ export default function CalendarioPage() {
                   A grade e os feriados nacionais são recalculados para o ano escolhido.
                 </p>
               </div>
-              {!isA4 && (
+              {format === "cartoes" && (
                 <div className="grid gap-2">
                   <Label>Enquadramento da arte</Label>
                   <div className="flex gap-2">
@@ -1004,16 +1156,18 @@ export default function CalendarioPage() {
           <Card>
             <CardHeader className="pb-3">
             <CardTitle className="text-base">
-              {isA4 ? "Prévia — folha completa" : `Prévia — ${panelLabel(selected)}`}
+              {isA4 || isParede ? "Prévia — folha completa" : `Prévia — ${panelLabel(selected)}`}
             </CardTitle>
             <CardDescription>
               {isA4
                 ? "A folha sai com a metade de cima de cabeça para baixo (o verso da tenda) — é assim mesmo, é impressa frente-e-verso."
-                : selected === 0
-                  ? `Capa com o título e o ano ${CALENDAR_YEAR}.`
-                  : selected < PANEL_COUNT
-                    ? `Verso deste cartão: ${panelLabel((selected + 1) % PANEL_COUNT)} (sai invertido no PDF).`
-                    : ""}
+                : isParede
+                  ? "A arte no topo e os 12 meses em grade — a folha sai exatamente assim: sem dobra e sem corte."
+                  : selected === 0
+                    ? `Capa com o título e o ano ${CALENDAR_YEAR}.`
+                    : selected < PANEL_COUNT
+                      ? `Verso deste cartão: ${panelLabel((selected + 1) % PANEL_COUNT)} (sai invertido no PDF).`
+                      : ""}
             </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
@@ -1022,9 +1176,9 @@ export default function CalendarioPage() {
               ) : preview ? (
                 <img
                   src={preview as string}
-                  alt={`Prévia ${isA4 ? "da folha completa" : `do painel ${panelLabel(selected)}`}`}
+                  alt={`Prévia ${isA4 || isParede ? "da folha completa" : `do painel ${panelLabel(selected)}`}`}
                   className={
-                    isA4
+                    isA4 || isParede
                       ? "mx-auto w-full max-w-sm rounded-md border shadow-sm"
                       : "w-full rounded-md border shadow-sm"
                   }
@@ -1032,7 +1186,7 @@ export default function CalendarioPage() {
               ) : (
                 <div
                   className={`${
-                    isA4 ? "aspect-[210/297] max-w-sm mx-auto" : "aspect-[210/148.5]"
+                    isA4 || isParede ? "aspect-[210/297] max-w-sm mx-auto" : "aspect-[210/148.5]"
                   } flex w-full items-center justify-center rounded-md border bg-muted/50`}
                 >
                   <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -1060,8 +1214,15 @@ export default function CalendarioPage() {
               <CardDescription>
                 {isA4
                   ? "1 página A4 (300 DPI): a folha completa — frente Jan–Jun, verso Jul–Dez de cabeça para baixo e aba do pé. Imprima frente-e-verso, virar pela borda longa."
-                  : "13 folhas A4 (300 DPI): capa + 12 meses, cada uma com o mês seguinte no verso."}
-                {!canExport && (isA4 ? " Falta a arte da frente." : ` Faltam ${slotCount - filled} artes.`)}
+                  : isParede
+                    ? "1 página A4 (300 DPI): arte no topo + os 12 meses em grade. Imprima só a frente — sem dobra e sem corte."
+                    : "13 folhas A4 (300 DPI): capa + 12 meses, cada uma com o mês seguinte no verso."}
+                {!canExport &&
+                  (isA4
+                    ? " Falta a arte da frente."
+                    : isParede
+                      ? " Falta a arte do topo."
+                      : ` Faltam ${slotCount - filled} artes.`)}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">

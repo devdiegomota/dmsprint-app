@@ -14,13 +14,14 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Pipette } from "lucide-react";
+import { Pipette, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   PLACEMENT_ZOOM_MAX,
   PLACEMENT_ZOOM_MIN,
   clampZoom,
   computeArtRect,
+  drawArtRotated,
   panPlacement,
   type ArtPlacement,
 } from "@/lib/calendar/compose-tenda-a4";
@@ -97,7 +98,7 @@ export function ArtPlacementEditor({
       { width: bandW, height: bandH },
       placement,
     );
-    ctx.drawImage(art, rect.dx, rect.dy, rect.dw, rect.dh);
+    drawArtRotated(ctx, art, rect, placement.rot ?? 0);
     ctx.restore();
   }, [art, bandW, bandH, placement]);
 
@@ -198,6 +199,18 @@ export function ArtPlacementEditor({
             </Button>
           </>
         )}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-testid="rotate-art"
+          aria-label="Girar a arte 90 graus"
+          onClick={() =>
+            onChange({ ...placement, rot: (((placement.rot ?? 0) + 90) % 360) as 0 | 90 | 180 | 270 })
+          }
+        >
+          <RotateCw className="h-4 w-4" /> Girar
+        </Button>
         {onPickColor && (
           <Button
             type="button"
@@ -230,9 +243,10 @@ export function ArtPlacementEditor({
         ) : (
           <>
             Arraste a arte para posicionar — no Enquadrar, para cima/baixo cola no topo ou na
-            base (ou use os botões Topo/Base) · roda do mouse ou slider para zoom · o recorte
-            daqui é o mesmo que sai no PDF. &quot;Enquadrar&quot; mostra a arte inteira (fundo
-            branco); &quot;Preencher&quot; cobre a faixa recortando.
+            base (ou use os botões Topo/Base) · roda do mouse ou slider para zoom · Girar vira a
+            arte em 90° (para fotos deitadas) · o recorte daqui é o mesmo que sai no PDF.
+            &quot;Enquadrar&quot; mostra a arte inteira (fundo branco); &quot;Preencher&quot;
+            cobre a faixa recortando.
           </>
         )}
       </p>

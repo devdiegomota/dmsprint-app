@@ -967,3 +967,46 @@ rasterizado as caixas do ano e do título não têm NENHUM glifo vermelho
 (texto geral forçado para #ff0000 para ser detectável sobre a arte azul — o
 #1f78b4 do conta-gotas é quase igual à arte e não se destacaria); base da
 faixa com arte pura prova o auto-skip também no impresso.
+
+## Task 39 — Formato "Parede A4": arte no topo + 12 meses na folha única (com Girar)
+
+**Pedido do usuário:** poder criar no painel do calendário o calendário de
+parede em folha A4 única — topo dedicado à arte, meses abaixo; personalizar a
+arte e as cores de textos e números; ajustes na arte se precisar (posição,
+tamanho, GIRAR etc.).
+
+**Modelo (`compose-parede-a4.ts`, novo):** folha 2480 × 3508 (A4 300 DPI) com
+banda de arte FULL-BLEED no topo — altura ajustável em mm (80–160, padrão 120)
+— e os 12 meses abaixo em grade 4 × 3, reusando o `drawMiniMonth` da tenda
+(agora exportado), com a escala das fontes proporcional à célula
+(cellW/950 ≈ 0,58). RODAPÉ COMPARTILHADO: o bloco título/ano/scrim das
+Tasks 37/38 virou `drawArtFooter` (tenda e parede nunca divergem); no parede
+s = 0,9 (ano ≈ 16 mm, título ≈ 6,5 mm — o scrim padrão de 27 mm cobre os
+dois; a arte é a protagonista e o rodapé é discreto/ocultável). A extração
+não mudou um pixel da tenda: os 59 checks anteriores continuam verdes.
+
+**GIRAR (novo, vale para tenda E parede):** `ArtPlacement.rot`
+(0/90/180/270, sentido horário). `computeArtRect` troca os eixos em 90°/270°
+— o enquadramento (cover/contain, zoom, fx/fy) roda sobre a CAIXA VISUAL,
+girar não muda o fit; `drawArtRotated` desenha com rotação ao redor do centro
+da caixa. Botão "Girar" no editor (ao lado de Preencher/Enquadrar).
+
+**Produto/nuvem:** `calendario-parede-a4` em ProductId + PRODUCTS (210 × 297,
+sem dobra/corte) e listado como variante do fluxo /calendario na home;
+`exportParedeA4Pdf` (1 página, "imprimir só a frente").
+
+**UI:** terceiro botão no card Formo ("Parede A4"); 1 slot ("Arte do topo");
+editor com TODAS as ferramentas (arrastar, zoom, Enquadrar, Topo/Base,
+conta-gotas, Girar); cards "Altura da área da arte" e "Rodapé da arte"; h1 e
+subtítulo dinâmicos; Como imprimir sem dobra; upload por "Este painel"
+substitui a arte do slot.
+
+**E2E (78 checks, eram 59):** 19 novos — formato ativo, slot único, cards,
+Girar visível, altura padrão 120 mm, ROTAÇÃO por pixel (amarelo (253,215,52)
+→ vermelho (211,47,46) no topo da banda; no PDF, vermelho em cima E amarelo
+embaixo = direção certa, não 180°), altura 160 mm recompõe, título religado
+recompõe, filename `calendario-parede-a4-2027.pdf`, 1 página A4, nuvem
+habilitada, Janeiro vermelho (237 px) + dias azuis (88 px) e grade 4 × 3
+conferida célula a célula (12/12 nomes vermelhos). Gerador ganhou a arte de
+teste `parede.jpg` (1200 × 900, vermelho à esquerda / amarelo à direita —
+arte NÃO quadrada de propósito: na quadrada o giro seria invisível no cover).

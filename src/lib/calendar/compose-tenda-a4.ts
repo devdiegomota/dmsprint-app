@@ -85,13 +85,15 @@ const FONT_STACK = 'Arial, "Helvetica Neue", Helvetica, sans-serif';
 
 /** Como a arte entra na faixa da face. fx/fy = ponto da imagem (0–1): onde há
  * transbordo, esse ponto fica no centro da faixa; na folga vertical do
- * Enquadrar, fy ancora a arte (0 = colada no topo, 0,5 = centrada, 1 = base). */
+ * Enquadrar, fy ancora a arte (0 = colada no topo, 0,5 = centrada, 1 = base).
+ * `rot` gira em passos de 90° (sentido horário) — Task 39. */
 export interface ArtPlacement {
   fitMode: "cover" | "contain";
   /** Zoom relativo ao ajuste base (1 = preencher/enquadrar exato). */
   zoom: number;
   fx: number;
   fy: number;
+  rot?: 0 | 90 | 180 | 270;
 }
 
 export const DEFAULT_PLACEMENT: ArtPlacement = { fitMode: "cover", zoom: 1, fx: 0.5, fy: 0.5 };
@@ -113,13 +115,18 @@ export function computeArtRect(
   band: { width: number; height: number },
   p: ArtPlacement,
 ): { dw: number; dh: number; dx: number; dy: number } {
+  // Em 90°/270° os eixos da arte trocam: o ajuste (cover/contain, zoom, fx/fy)
+  // roda sobre a CAIXA VISUAL — girar não pode mudar o enquadramento (Task 39).
+  const swap = (p.rot ?? 0) % 180 === 90;
+  const iw = swap ? img.height : img.width;
+  const ih = swap ? img.width : img.height;
   const fit =
     p.fitMode === "cover"
-      ? Math.max(band.width / img.width, band.height / img.height)
-      : Math.min(band.width / img.width, band.height / img.height);
+      ? Math.max(band.width / iw, band.height / ih)
+      : Math.min(band.width / iw, band.height / ih);
   const zoom = clampZoom(p.zoom);
-  const dw = img.width * fit * zoom;
-  const dh = img.height * fit * zoom;
+  const dw = iw * fit * zoom;
+  const dh = ih * fit * zoom;
   let dx = band.width / 2 - clamp(p.fx, 0, 1) * dw;
   let dy = band.height / 2 - clamp(p.fy, 0, 1) * dh;
   dx = dw >= band.width ? clamp(dx, band.width - dw, 0) : (band.width - dw) / 2;
@@ -153,6 +160,29 @@ export function panPlacement(
     next.fy = clamp((dy + ddy) / (band.height - dh), 0, 1);
   }
   return next;
+}
+
+/** Desenha a arte na caixa visual `rect` girada em passos de 90° (sentido
+ * horário) ao redor do centro da caixa — `rect` vem de computeArtRect, que já
+ * trocou os eixos para 90°/270° (Task 39). Sem rotação é o drawImage direto. */
+export function drawArtRotated(
+  ctx: CanvasRenderingContext2D,
+  art: HTMLCanvasElement,
+  rect: { dw: number; dh: number; dx: number; dy: number },
+  rot: 0 | 90 | 180 | 270 = 0,
+): void {
+  if (!rot) {
+    ctx.drawImage(art, rect.dx, rect.dy, rect.dw, rect.dh);
+    return;
+  }
+  ctx.save();
+  ctx.translate(rect.dx + rect.dw / 2, rect.dy + rect.dh / 2);
+  ctx.rotate((rot * Math.PI) / 180);
+  // Em 90°/270° os eixos da caixa visual estão trocados: a arte (com seus
+  // eixos originais) ocupa dh de largura e dw de altura no frame girado.
+  if (rot % 180 === 90) ctx.drawImage(art, -rect.dh / 2, -rect.dw / 2, rect.dh, rect.dw);
+  else ctx.drawImage(art, -rect.dw / 2, -rect.dh / 2, rect.dw, rect.dh);
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------------------
@@ -207,6 +237,59 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   return lines;
 }
 
+/** Rodapé da arte: título + ano sobre a base da banda e o scrim que dá
+ * contraste a eles (Tasks 37/38) — compartilhado entre tenda e parede
+ * (Task 39). `baseY` é a base da banda; `s` escala as fontes; o scrim cobre
+ * `scrimPx` acima da base (rampa e bloco sólido proporcionais, teto de 85%
+ * da banda) e NÃO é aplicado sem título e ano — a arte do cliente sai limpa. */
+export function drawArtFooter(
+  ctx: CanvasRenderingContext2D,
+  bandW: number,
+  bandH: number,
+  baseY: number,
+  s: number,
+  style: CalendarStyle,
+  year: number,
+  scrimPx: number,
+  showTitle: boolean,
+  showYear: boolean,
+): void {
+  const scrimH = Math.min(scrimPx, Math.round(bandH * 0.85));
+  const darkText = luminance(style.textColor) < 0.55;
+  const solid = darkText ? "rgba(255, 255, 255, 0.88)" : "rgba(12, 10, 9, 0.72)";
+  if (scrimH > 0 && (showTitle || showYear)) {
+    const grad = ctx.createLinearGradient(
+      0,
+      baseY - scrimH - Math.round(scrimH * 0.2),
+      0,
+      baseY - scrimH + Math.round(scrimH * 0.15),
+    );
+    grad.addColorStop(0, darkText ? "rgba(255, 255, 255, 0)" : "rgba(12, 10, 9, 0)");
+    grad.addColorStop(1, solid);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, baseY - scrimH - Math.round(scrimH * 0.2), bandW, Math.round(scrimH * 0.35));
+    ctx.fillStyle = solid;
+    ctx.fillRect(0, baseY - scrimH + Math.round(scrimH * 0.15), bandW, scrimH - Math.round(scrimH * 0.15));
+  }
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  if (showTitle) {
+    setShadow(ctx, !darkText);
+    ctx.fillStyle = style.textColor;
+    fitFont(ctx, style.coverTitle, 700, Math.round(84 * s), Math.round(34 * s), bandW - Math.round(90 * s));
+    ctx.fillText(style.coverTitle, bandW / 2, baseY - Math.round(235 * s));
+    setShadow(ctx, false);
+  }
+  if (showYear) {
+    setShadow(ctx, !darkText);
+    ctx.fillStyle = style.textColor;
+    ctx.font = `900 ${Math.round(210 * s)}px ${FONT_STACK}`;
+    ctx.fillText(String(year), bandW / 2, baseY - Math.round(60 * s));
+    setShadow(ctx, false);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Face da tenda (perna): faixa de arte + 6 mini-meses
 // ---------------------------------------------------------------------------
@@ -257,7 +340,7 @@ export function composeTendaA4Leg(
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, artW, H);
     }
-    ctx.drawImage(art, rect.dx, rect.dy, rect.dw, rect.dh);
+    drawArtRotated(ctx, art, rect, placement.rot ?? 0);
     ctx.restore();
   } else {
     ctx.fillStyle = "#e7e5e4";
@@ -273,45 +356,8 @@ export function composeTendaA4Leg(
   }
 
   // ---- Título + ano sobre a arte (scrim na base da faixa) ----
-  // Textos ocultáveis (Task 38): a sombra existe só para dar contraste a
-  // eles — sem título E sem ano, o scrim não é aplicado e a arte aparece
-  // inteira, como o cliente mandou. Altura ajustável (Task 37): rampa de
-  // gradiente e bloco sólido proporcionais à sombra; teto de 85% da face
-  // evita uma sombra degenerada cobrindo a faixa inteira.
-  const scrimH = Math.min(scrimPx, Math.round(H * 0.85));
-  const darkText = luminance(style.textColor) < 0.55;
-  const solid = darkText ? "rgba(255, 255, 255, 0.88)" : "rgba(12, 10, 9, 0.72)";
-  if (scrimH > 0 && (showTitle || showYear)) {
-    const grad = ctx.createLinearGradient(
-      0,
-      H - scrimH - Math.round(scrimH * 0.2),
-      0,
-      H - scrimH + Math.round(scrimH * 0.15),
-    );
-    grad.addColorStop(0, darkText ? "rgba(255, 255, 255, 0)" : "rgba(12, 10, 9, 0)");
-    grad.addColorStop(1, solid);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, H - scrimH - Math.round(scrimH * 0.2), artW, Math.round(scrimH * 0.35));
-    ctx.fillStyle = solid;
-    ctx.fillRect(0, H - scrimH + Math.round(scrimH * 0.15), artW, scrimH - Math.round(scrimH * 0.15));
-  }
-
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-  if (showTitle) {
-    setShadow(ctx, !darkText);
-    ctx.fillStyle = style.textColor;
-    fitFont(ctx, style.coverTitle, 700, Math.round(84 * s), Math.round(34 * s), artW - Math.round(90 * s));
-    ctx.fillText(style.coverTitle, artW / 2, H - Math.round(235 * s));
-    setShadow(ctx, false);
-  }
-  if (showYear) {
-    setShadow(ctx, !darkText);
-    ctx.fillStyle = style.textColor;
-    ctx.font = `900 ${Math.round(210 * s)}px ${FONT_STACK}`;
-    ctx.fillText(String(year), artW / 2, H - Math.round(60 * s));
-    setShadow(ctx, false);
-  }
+  // Mesma matemática do formato Parede: rodapé compartilhado (Tasks 37/38/39).
+  drawArtFooter(ctx, artW, H, H, s, style, year, scrimPx, showTitle, showYear);
 
   // ---- 6 mini-meses em grade 2 × 3 ----
   const monthsX0 = artW + 60;
@@ -342,8 +388,9 @@ export function composeTendaA4Leg(
   return canvas;
 }
 
-/** Mini-mês: nome, cabeçalho D S T Q Q S S, dias e legenda de feriados. Métricas × `s`. */
-function drawMiniMonth(
+/** Mini-mês: nome, cabeçalho D S T Q Q S S, dias e legenda de feriados. Métricas × `s`.
+ * Exportado para o Calendário de Parede reusar o mesmo mês (Task 39). */
+export function drawMiniMonth(
   ctx: CanvasRenderingContext2D,
   month: number,
   x: number,

@@ -143,3 +143,27 @@ export async function exportTendaA4Pdf(
   downloadBlob(blob, filename);
   return { filename, bytes: blob.size, pages: 1, blob };
 }
+
+/**
+ * Formato "Calendário de Parede A4" (Task 39): UMA folha com a arte no topo e
+ * os 12 meses abaixo em grade 4 × 3. Imprimir SÓ a frente — sem dobra, sem
+ * corte: a folha inteira é o calendário. `sheet` vem de
+ * composeParedeA4Sheet (folha 2480 × 3508 px).
+ */
+export async function exportParedeA4Pdf(
+  sheet: HTMLCanvasElement,
+  options: CalendarPdfOptions,
+): Promise<CalendarPdfResult> {
+  const filename = normalizeFilename(options.filename);
+  const quality = options.quality ?? 0.95;
+
+  const pdf = newA4Pdf(
+    filename.replace(/\.pdf$/i, ""),
+    "Calendário de Parede A4 — arte no topo + 12 meses; imprimir só a frente, sem dobra e sem corte",
+  );
+  appendSheetPage(pdf, sheet, quality, true);
+
+  const blob = pdf.output("blob");
+  downloadBlob(blob, filename);
+  return { filename, bytes: blob.size, pages: 1, blob };
+}

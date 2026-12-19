@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""E2E do Calendário Tenda (Tasks 28–38): sobe /calendario local e valida os
-dois formatos.
+"""E2E do Calendário Tenda (Tasks 28–39): sobe /calendario local e valida os
+três formatos.
 
 Formato "Tenda A4 única" (padrão da página): 2 artes, auto-extração de cor no
 upload (pinta meses, números e gerais) + paleta da arte e conta-gotas mirando o
@@ -13,8 +13,12 @@ Enquadrar), prévia da folha (1 página, sem guia de montagem), PDF de 1 página
 A4 e nuvem habilitada.
 Formato "13 cartões": troca de formato, 13 artes, prévia capa/março, PDF de
 13 páginas A4.
+Formato "Parede A4" (Task 39): arte no topo + 12 meses em grade 4 × 3, 1 slot,
+altura da arte ajustável, GIRAR 90° validado por pixel (vermelho/amarelo antes
+e depois na prévia e no PDF rasterizado) e meses vermelhos/azuis no PDF.
 
-Saídas: /tmp/render/cal-e2e-*.png (prévias), /tmp/cal-a4.pdf e /tmp/cal-teste.pdf.
+Saídas: /tmp/render/cal-e2e-*.png (prévias), /tmp/cal-a4.pdf, /tmp/cal-teste.pdf
+e /tmp/cal-parede.pdf.
 """
 
 import glob
@@ -31,6 +35,7 @@ BASE = os.environ.get("CAL_BASE", "http://localhost:3100")
 ARTES = sorted(glob.glob("/tmp/cal-artes/*.jpg"))
 PDF_A4 = "/tmp/cal-a4.pdf"
 PDF_13 = "/tmp/cal-teste.pdf"
+PDF_PAREDE = "/tmp/cal-parede.pdf"
 
 falhas = []
 
@@ -419,6 +424,106 @@ with sync_playwright() as p:
     box = r.pages[0].mediabox
     checar(abs(float(box.width) - 595.28) < 1 and abs(float(box.height) - 841.89) < 1,
            f"página A4 em pontos ({float(box.width):.1f} × {float(box.height):.1f})")
+
+    # ============ Formato 3: Parede A4 (arte no topo + 12 meses — Task 39) ============
+    page.get_by_role("button", name="Parede A4").click()
+    page.wait_for_timeout(900)
+    html = page.content().replace("<!-- -->", "")
+    checar("Calendário de Parede 2027" in html, "formato Parede A4 ativo (título muda para Parede)")
+    txt = page.locator("main").inner_text()
+    checar("Arte do topo" in txt, "parede tem 1 slot: 'Arte do topo'")
+    checar("Altura da área da arte" in txt and "Rodapé da arte" in txt,
+           "cards de altura da arte e rodapé presentes no parede")
+
+    # A arte retangular vermelho/amarela SUBSTITUI a capa no slot 0 ("Este painel"):
+    # o multi-upload pularia o slot já preenchido.
+    single = page.locator("input[type=file]:not([multiple])")
+    single.set_input_files("/tmp/cal-artes/parede.jpg")
+    page.wait_for_timeout(2500)
+    checar("Artes (1/1)" in page.locator("main").inner_text(), "1 de 1 arte preenchida no parede")
+
+    checar(page.locator("[data-testid='rotate-art']").is_visible(), "editor com botão Girar visível")
+    checar(page.locator("#art-height-range").input_value() == "120", "altura da arte padrão = 120 mm")
+
+    def previa_rgb(fx, fy):
+        return previa.evaluate(
+            "(el, [fx, fy]) => { const c = document.createElement('canvas');"
+            " c.width = el.naturalWidth; c.height = el.naturalHeight;"
+            " const ctx = c.getContext('2d'); ctx.drawImage(el, 0, 0);"
+            " const d = ctx.getImageData(Math.round(c.width * fx), Math.round(c.height * fy), 1, 1).data;"
+            " return [d[0], d[1], d[2]]; }",
+            [fx, fy],
+        )
+
+    # Girar 90° (Task 39): na arte vermelho|amarelo, a metade esquerda (vermelha)
+    # vira o TOPO da banda — um pixel decisivo muda de amarelo para vermelho.
+    px_antes = previa_rgb(0.6, 0.10)
+    checar(px_antes[0] > 180 and px_antes[1] > 150 and px_antes[2] < 140,
+           f"antes de girar: amarelo no topo da arte {tuple(px_antes)}")
+    page.locator("[data-testid='rotate-art']").click()
+    page.wait_for_timeout(1000)
+    px_depois = previa_rgb(0.6, 0.10)
+    checar(px_depois[0] > 150 and px_depois[1] < 110 and px_depois[2] < 110,
+           f"girar 90° leva o vermelho ao topo da arte {tuple(px_depois)}")
+
+    # Altura da arte ajustável: 160 mm recompõe a folha (depois volta a 120 mm
+    # para as coordenadas fixas do PDF abaixo baterem).
+    src_padrao = previa.get_attribute("src")
+    page.locator("#art-height-range").focus()
+    page.keyboard.press("End")
+    page.wait_for_timeout(900)
+    checar(previa.get_attribute("src") != src_padrao, "altura em 160 mm recompõe a prévia")
+    for _ in range(40):
+        page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(900)
+
+    # Cores re-aplicadas (o upload extraiu as da arte nova) + rodapé religado
+    # (o bloco da Task 38 desligou título/ano no formato A4).
+    set_color_input(page, "#month-color", "#ff0000")
+    set_color_input(page, "#day-color", "#0000ff")
+    page.wait_for_timeout(700)
+    src_rodape_off = previa.get_attribute("src")
+    page.locator("[data-testid='show-title-switch']").click()
+    page.wait_for_timeout(900)
+    checar(previa.get_attribute("src") != src_rodape_off, "religar o título recompõe a prévia (parede)")
+    page.locator("[data-testid='show-year-switch']").click()
+    page.wait_for_timeout(1200)
+    previa.screenshot(path="/tmp/render/cal-e2e-parede.png")
+
+    with page.expect_download(timeout=180000) as dl:
+        page.get_by_role("button", name="Gerar PDF e baixar").click()
+    dl.value.save_as(PDF_PAREDE)
+    checar(dl.value.suggested_filename == "calendario-parede-a4-2027.pdf",
+           f"arquivo baixado com nome do produto ({dl.value.suggested_filename})")
+    tam = os.path.getsize(PDF_PAREDE)
+    checar(tam > 300_000, f"PDF parede com tamanho plausível ({tam // 1024} KB)")
+    r = PdfReader(PDF_PAREDE)
+    checar(len(r.pages) == 1, f"1 página no PDF do parede (encontradas: {len(r.pages)})")
+    box = r.pages[0].mediabox
+    checar(abs(float(box.width) - 595.28) < 1 and abs(float(box.height) - 841.89) < 1,
+           f"página A4 em pontos ({float(box.width):.1f} × {float(box.height):.1f})")
+    checar(page.get_by_role("button", name="Enviar para a nuvem").is_enabled(),
+           "envio à nuvem habilitado após gerar o PDF (parede)")
+
+    # Pixels no PDF do parede: "Janeiro" vermelho + grade azul no 1º mês, e a
+    # arte GIRADA no topo (vermelho em cima, amarelo embaixo — direção certa).
+    # Arte padrão de 120 mm → grade a partir de y ≈ 1487 @300 DPI = 743 @150.
+    subprocess.run(["pdftoppm", "-r", "150", "-jpeg", "-jpegopt", "quality=95",
+                    PDF_PAREDE, "/tmp/render/cal-par"], check=True)
+    pag = "/tmp/render/cal-par-1.jpg"
+    nome_box = (32, 745, 180, 772)   # "Janeiro" do 1º mês do parede @150 DPI
+    dias_box = (32, 782, 306, 1030)  # grade de números do mesmo mês
+    nome_verm = conta_cor(pag, nome_box, "#ff0000", 70)
+    dias_azul = conta_cor(pag, dias_box, "#0000ff", 70)
+    checar(nome_verm > 15, f"PDF parede: nome do mês vermelho ({nome_verm} px)")
+    checar(dias_azul > 15, f"PDF parede: números dos dias azuis ({dias_azul} px)")
+    im = Image.open(pag).convert("RGB")
+    topo = im.getpixel((744, 175))    # topo da banda, fora do scrim do rodapé
+    base = im.getpixel((992, 500))   # base da banda, à direita do ano e fora do scrim
+    checar(topo[0] > 150 and topo[1] < 110 and topo[2] < 110,
+           f"PDF parede: arte girada — vermelho no TOPO da banda {topo}")
+    checar(base[0] > 180 and base[1] > 150 and base[2] < 140,
+           f"PDF parede: arte girada — amarelo na parte de baixo {base}")
 
     checar(not erros_console, f"sem erros de página ({erros_console[:2]})")
     browser.close()

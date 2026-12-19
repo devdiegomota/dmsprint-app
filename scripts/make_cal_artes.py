@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Gera as 13 artes de teste do E2E do Calendário Tenda em /tmp/cal-artes/.
+"""Gera as artes de teste do E2E do Calendário em /tmp/cal-artes/.
 
-Quadradas (900×900) de propósito: no Enquadrar dentro da faixa 762×1382 sobram
-~620 px de folga vertical — cenário do teste de ancoragem topo/base (Task 36).
-A capa tem área lisa azul em (w/4, h/2) para o conta-gotas e 3+ cores vivas
-para a paleta da arte. Recrie com: python scripts/make_cal_artes.py
+13 quadradas (900×900) de propósito: no Enquadrar dentro da faixa 762×1382
+sobram ~620 px de folga vertical — cenário do teste de ancoragem topo/base
+(Task 36). A capa tem área lisa azul em (w/4, h/2) para o conta-gotas e 3+
+cores vivas para a paleta da arte.
++ 1 retangular 1200×900 (parede.jpg): metade esquerda vermelha, direita
+amarela — no teste de GIRAR do Parede A4 (Task 39), girada 90° a metade
+esquerda (vermelha) vira o TOPO da banda: um único pixel decididamente
+diferente antes/depois. Recrie com: python scripts/make_cal_artes.py
 """
 import os
 
@@ -37,4 +41,10 @@ for i, (nome, cor) in enumerate(zip(MESES, CORES), start=1):
     d.rectangle((450, 450, 880, 880), fill=(28, 25, 23))
     im.save(f"{OUT}/{i:02d}-{nome}.jpg", quality=92)
 
-print(f"13 artes em {OUT}")
+# Parede (Task 39): 1200×900, vermelho à esquerda / amarelo à direita.
+im = Image.new("RGB", (1200, 900), (211, 47, 47))
+d = ImageDraw.Draw(im)
+d.rectangle((600, 0, 1200, 900), fill=(253, 216, 53))
+im.save(f"{OUT}/parede.jpg", quality=92)
+
+print(f"14 artes em {OUT}")

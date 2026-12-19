@@ -21,7 +21,8 @@ export type ProductId =
   | "panfleto"
   | "panfleto-quadrado"
   | "calendario-tenda"
-  | "calendario-tenda-a4";
+  | "calendario-tenda-a4"
+  | "calendario-parede-a4";
 
 export interface ProductSpec {
   id: ProductId;
@@ -129,6 +130,21 @@ export const PRODUCTS: Record<ProductId, ProductSpec> = {
     spacingNote:
       "1 folha A4 = calendário completo: frente com Jan–Jun, verso com Jul–Dez. Dobrar no meio (148,5 mm), sem corte.",
   },
+  "calendario-parede-a4": {
+    id: "calendario-parede-a4",
+    name: "Calendário de Parede A4",
+    // Folha A4 inteira = calendário de parede (Task 39): arte no topo + os 12
+    // meses em grade 4 × 3. Imprimir SÓ a frente — sem dobra e sem corte.
+    // Variante do fluxo /calendario (mesma página, formato "Parede A4").
+    widthMm: 210,
+    heightMm: 297,
+    unitsPerSheet: 1,
+    cols: 1,
+    rows: 1,
+    gapMode: "glued",
+    spacingNote:
+      "1 folha A4 = calendário de parede: arte no topo e 12 meses abaixo. Imprimir só a frente, sem dobra e sem corte.",
+  },
 };
 
 /** Produto com fluxo próprio (página dedicada, fora do pipeline de imposição).
@@ -149,7 +165,7 @@ export interface ProductFlow {
 export const PRODUCT_FLOWS: readonly ProductFlow[] = [
   {
     id: "calendario-tenda",
-    productIds: ["calendario-tenda", "calendario-tenda-a4"],
+    productIds: ["calendario-tenda", "calendario-tenda-a4", "calendario-parede-a4"],
     name: "Calendário de Mesa Tenda",
     description: "Fluxo guiado com editor de arte — PDF pronto para imprimir",
     href: "/calendario",
