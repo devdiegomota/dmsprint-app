@@ -1056,3 +1056,37 @@ verde com faixa escura na base — razão 1,0 dispara o auto-layout).
 **Produto:** os 3 layouts saem no mesmo `calendario-parede-a4-AAAA.pdf`
 (1 página A4, imprimir só a frente); subject do PDF agora diz "arte no topo
 ou de lado". Build limpo (tsc + next build) e 97/97 checks verdes.
+
+## Task 41 — Parede A4: arte quadrada no CANTO superior (esquerdo/direito) com bloco de cabeçalho
+
+**Pedido do usuário:** "e se caso eu querer colocar a arte quadrada no topo
+esquerdo ou topo direito?" — proposto mock (download/sugestao_arte_canto.png)
+com arte no canto + título no canto oposto + meses 3 × 4; aprovado e
+implementado.
+
+**Novos layouts (`canto-esquerda` / `canto-direita`):** a arte QUADRADA ocupa
+um CANTO SUPERIOR da folha (60–105 mm, o mesmo slider do layout de lado,
+padrão 85 mm) e aparece INTEIRA — sem rodapé/scrim sobre ela (drawArtBand com
+scrim 0 e textos desligados vira no-op). O canto OPOSTO vira um bloco de
+cabeçalho (`drawParedeHeader`, novo): painel com tinta leve da cor dos meses
+(alpha 0,055), ANO grande (até 406 px na largura típica) na cor de destaque,
+a MESMA régua de dois tons dos meses e o título — controlado pelos toggles de
+título/ano que já existiam; com os dois desligados o bloco nem é desenhado.
+Os 12 meses descem para a grade 3 × 4 DE LARGURA TOTAL (célula ~753 × 552 px
+na largura típica — tão alta quanto a do layout de lado e mais regular; em
+105 mm ainda sobram 505 px de altura por mês). O editor de arte vê a banda
+QUADRADA (S × S) que imprime; auto-detecção continua mandando arte quadrada
+para "esquerda" (os cantos são escolha explícita). Seletor do card "Layout da
+folha" agora tem 5 opções; card do slider muda para "Tamanho da arte do
+canto"; no canto o card de rodapé vira "Ano e título" e o slider de sombra
+some (não há onde aplicá-la); descrição da prévia descreve a composição.
+
+**E2E (116 checks, eram 97):** 19 novos — 5 layouts no card; canto esquerdo
+seleciona; sliders certo (altura some, tamanho aparece); card renomeado;
+prévia com verde no canto (23,163,74), tint do bloco claro (255,241,241) e
+folga da grade 3 × 4 branca; ano desligado recompõe o bloco; canto em 105 mm
+recompõe; PDF do canto: 1 página A4, arte verde no canto, folga branca
+arte/bloco, 39.692 px de glifos no bloco (ano+título), "Janeiro" vermelho
+abrindo a grade (817 px), "Dezembro" fechando no canto inferior (1102 px);
+canto DIREITO espelhado por pixel na prévia. Build limpo (tsc sem erros nos
+arquivos do produto + eslint ok) e 116/116 checks verdes.

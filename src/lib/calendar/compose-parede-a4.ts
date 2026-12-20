@@ -1,12 +1,18 @@
 /**
- * Calendário de PAREDE em folha A4 única (Tasks 39–40). Dois famílias de
- * layout (Task 40):
+ * Calendário de PAREDE em folha A4 única (Tasks 39–41). Três famílias de
+ * layout:
  *  - "topo" (Task 39): arte full-bleed no topo (80–160 mm) com o rodapé da
  *    tenda (título/ano ocultáveis + scrim) e os 12 meses em grade 4 × 3;
  *  - "esquerda" / "direita" (Task 40): arte QUADRADA fica de lado, ocupando a
  *    altura toda da folha, e os 12 meses passam para a outra metade em grade
  *    2 × 6 — cada mês fica ~25% maior. A página detecta arte quadrada
- *    (razão 0,8–1,25) e muda para "esquerda" automaticamente.
+ *    (razão 0,8–1,25) e muda para "esquerda" automaticamente;
+ *  - "canto-esquerda" / "canto-direita" (Task 41): arte quadrada OCUPA UM
+ *    CANTO SUPERIOR (60–105 mm) e o canto oposto vira um bloco de cabeçalho
+ *    (ano grande na cor de destaque + régua de dois tons + título — os mesmos
+ *    toggles de título/ano da página); os 12 meses descem para a grade 3 × 4
+ *    de largura total, com células tão altas quanto as do layout de lado e
+ *    mais regulares. No canto a arte aparece INTEIRA (sem rodapé/scrim).
  * A arte aceita o MESMO posicionamento da tenda (arraste + zoom + Enquadrar +
  * âncora Topo/Base + Girar 90°, Tasks 30/36/39) e a folha é 2480 × 3508 px =
  * A4 a 300 DPI, impressa SÓ na frente — sem dobra, sem corte.
@@ -48,8 +54,9 @@ export const PAREDE_ART_H_MIN_MM = 80;
 export const PAREDE_ART_H_MAX_MM = 160;
 export const PAREDE_ART_H_DEFAULT_MM = 120;
 
-/** Largura da arte DE LADO (esquerda/direita) em mm — 60 a 105 (padrão 85).
- * Mais larga = arte maior e meses menores (a área deles é o que sobra). */
+/** Largura da arte DE LADO (esquerda/direita) e TAMANHO da arte no canto
+ * (Task 41), em mm — 60 a 105 (padrão 85). Mais larga = arte maior e meses
+ * menores (a área deles é o que sobra). */
 export const PAREDE_SIDE_W_MIN_MM = 60;
 export const PAREDE_SIDE_W_MAX_MM = 105;
 export const PAREDE_SIDE_W_DEFAULT_MM = 85;
@@ -58,22 +65,37 @@ export const PAREDE_SLOT_LABELS = ["Arte do topo"] as const;
 
 export const paredeFilename = (year: number): string => `calendario-parede-a4-${year}.pdf`;
 
-/** Layouts da folha (Task 40) — rótulos do seletor da página. */
-export type ParedeLayout = "topo" | "esquerda" | "direita";
-export const PAREDE_LAYOUT_ORDER: ParedeLayout[] = ["topo", "esquerda", "direita"];
+/** Layouts da folha (Tasks 40–41) — rótulos do seletor da página. */
+export type ParedeLayout = "topo" | "esquerda" | "direita" | "canto-esquerda" | "canto-direita";
+export const PAREDE_LAYOUT_ORDER: ParedeLayout[] = [
+  "topo",
+  "esquerda",
+  "direita",
+  "canto-esquerda",
+  "canto-direita",
+];
 export const PAREDE_LAYOUT_LABELS: Record<ParedeLayout, string> = {
   topo: "Arte no topo",
   esquerda: "Arte à esquerda",
   direita: "Arte à direita",
+  "canto-esquerda": "Arte no canto esquerdo",
+  "canto-direita": "Arte no canto direito",
 };
 
 /** Rótulo do slot de arte conforme o layout (título do editor, avisos). */
 export function paredeArtLabel(layout: ParedeLayout): string {
-  return layout === "topo"
-    ? "Arte do topo"
-    : layout === "esquerda"
-      ? "Arte da lateral esquerda"
-      : "Arte da lateral direita";
+  switch (layout) {
+    case "topo":
+      return "Arte do topo";
+    case "esquerda":
+      return "Arte da lateral esquerda";
+    case "direita":
+      return "Arte da lateral direita";
+    case "canto-esquerda":
+      return "Arte do canto superior esquerdo";
+    case "canto-direita":
+      return "Arte do canto superior direito";
+  }
 }
 
 /** Razão largura/altura que caracteriza arte QUADRADA (auto-layout de lado). */
@@ -92,22 +114,26 @@ export function paredeArtHeightPx(artHeightMm: number): number {
   return Math.round(mmToPx(mm));
 }
 
-/** Largura da arte de lado em px de impressão (300 DPI). */
+/** Largura da arte de lado e tamanho da arte do canto em px (300 DPI). */
 export function paredeSideArtWidthPx(sideArtWidthMm: number): number {
   const mm = clamp(sideArtWidthMm, PAREDE_SIDE_W_MIN_MM, PAREDE_SIDE_W_MAX_MM);
   return Math.round(mmToPx(mm));
 }
 
 export interface ParedeA4Options {
-  /** Layout da folha (Task 40): arte no topo ou de lado (esquerda/direita). */
+  /** Layout da folha (Tasks 40–41): topo, lado (esquerda/direita) ou canto
+   * superior (canto-esquerda/canto-direita). */
   layout: ParedeLayout;
   /** Altura da banda de arte no topo em mm — 80 a 160 (padrão 120). Só "topo". */
   artHeightMm: number;
-  /** Largura da arte de lado em mm — 60 a 105 (padrão 85). Só esquerda/direita. */
+  /** Largura da arte de lado / tamanho da arte do canto em mm — 60 a 105
+   * (padrão 85). Só esquerda/direita/canto-*. */
   sideArtWidthMm: number;
-  /** Altura da sombra na base da arte em mm — 0 a 40 (padrão 27; 0 = sem sombra). */
+  /** Altura da sombra na base da arte em mm — 0 a 40 (padrão 27; 0 = sem
+   * sombra). Sem efeito nos layouts de canto (a arte aparece inteira). */
   scrimMm: number;
-  /** Título e ano sobre a arte — ocultáveis (arte do cliente pode já trazê-los). */
+  /** Título e ano — nos layouts topo/lado vão sobre a arte (com scrim); nos
+   * de canto compõem o bloco de cabeçalho do canto oposto. */
   showTitle: boolean;
   showYear: boolean;
   /** Ano do calendário (grade e feriados). */
@@ -290,7 +316,7 @@ function drawParedeMonth(
 }
 
 // ---------------------------------------------------------------------------
-// Bandas de arte (topo e lateral) + folha completa
+// Bandas de arte (topo, lateral e canto) + folha completa
 // ---------------------------------------------------------------------------
 
 /** Desenha a banda de arte `rect` (x, largura) com posicionamento manual +
@@ -346,10 +372,78 @@ function drawArtBand(
 }
 
 /**
- * Folha A4 do calendário de parede (1 página) nos 3 layouts:
+ * Bloco de cabeçalho do layout de canto (Task 41): painel claro no canto
+ * OPOSTO à arte, com o ano grande na cor de destaque, a régua de dois tons
+ * (a mesma linguagem visual dos meses) e o título. Os toggles de título/ano
+ * da página controlam este bloco; com os dois desligados ele não é desenhado
+ * (a folha fica só com arte + meses).
+ */
+function drawParedeHeader(
+  ctx: CanvasRenderingContext2D,
+  blockX: number,
+  blockY: number,
+  blockW: number,
+  blockH: number,
+  style: CalendarStyle,
+  year: number,
+  showTitle: boolean,
+  showYear: boolean,
+): void {
+  if (!showTitle && !showYear) return;
+  ctx.save();
+
+  // Painel: tinta bem leve da cor dos meses sobre o branco da folha.
+  ctx.globalAlpha = 0.055;
+  ctx.fillStyle = style.monthColor;
+  ctx.fillRect(blockX, blockY, blockW, blockH);
+  ctx.globalAlpha = 1;
+
+  const cx = blockX + blockW / 2;
+  const yearSize = Math.round(Math.min(blockW * 0.3, blockH * 0.42));
+  const titleSize = Math.round(Math.min(blockW * 0.105, 118));
+  const ruleH = Math.max(6, Math.round(yearSize * 0.085));
+  const gap = Math.round(yearSize * 0.16);
+  const titleH = showTitle ? Math.round(titleSize * 1.32) : 0;
+  const yearBlockH = showYear ? yearSize + gap + ruleH : 0;
+  const total = yearBlockH + titleH;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  let y = blockY + (blockH - total) / 2;
+
+  if (showYear) {
+    y += yearSize;
+    ctx.font = `900 ${yearSize}px ${FONT_STACK}`;
+    ctx.fillStyle = style.accentColor;
+    ctx.fillText(String(year), cx, y);
+    y += gap;
+    const ruleW = Math.round(blockW * 0.52);
+    const segW = Math.round(ruleW * 0.4);
+    const rx = cx - ruleW / 2;
+    ctx.fillStyle = style.accentColor;
+    ctx.fillRect(rx, y, segW, ruleH);
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = style.monthColor;
+    ctx.fillRect(rx + segW + 8, y, ruleW - segW - 8, ruleH);
+    ctx.globalAlpha = 1;
+    y += ruleH;
+  }
+  if (showTitle) {
+    y += Math.round(titleSize * 0.32);
+    fitFont(ctx, style.coverTitle, 700, titleSize, 60, blockW - 80);
+    ctx.fillStyle = style.monthColor;
+    ctx.fillText(style.coverTitle, cx, y + Math.round(titleSize * 0.9));
+  }
+  ctx.restore();
+}
+
+/**
+ * Folha A4 do calendário de parede (1 página) nos 5 layouts:
  *  - topo: banda de arte no topo (artHeightMm) + rodapé + 12 meses em 4 × 3;
  *  - esquerda/direita: arte ocupa a altura toda numa lateral (sideArtWidthMm)
- *    + rodapé na base da faixa + 12 meses na outra metade em 2 × 6.
+ *    + rodapé na base da faixa + 12 meses na outra metade em 2 × 6;
+ *  - canto-esquerda/canto-direita (Task 41): arte quadrada num canto superior
+ *    (sideArtWidthMm), bloco de cabeçalho no canto oposto e 12 meses em
+ *    grade 3 × 4 de largura total — sem rodapé sobre a arte.
  */
 export function composeParedeA4Sheet(
   art: HTMLCanvasElement | null,
@@ -389,6 +483,54 @@ export function composeParedeA4Sheet(
         ctx,
         m + 1,
         gridX0 + col * (cellW + gapX),
+        gridY0 + row * (cellH + gapY),
+        cellW,
+        cellH,
+        style,
+        opts.year,
+      );
+    }
+    return canvas;
+  }
+
+  // ---- Layout de canto (Task 41): arte quadrada num canto superior, bloco
+  // de cabeçalho no canto oposto e 12 meses em grade 3 × 4 de largura total.
+  if (opts.layout === "canto-esquerda" || opts.layout === "canto-direita") {
+    const artW = paredeSideArtWidthPx(opts.sideArtWidthMm);
+    const artRight = opts.layout === "canto-direita";
+    const bandX = artRight ? W - artW : 0;
+    // A arte aparece inteira: scrim 0 e título/ano desligados (o rodapé de
+    // drawArtBand vira um no-op) — o bloco de cabeçalho assume esses textos.
+    drawArtBand(ctx, art, bandX, artW, artW, label, style, opts.year, 0, false, false, opts.placement);
+
+    const gapH = 64; // folga entre a arte e o bloco (~5,4 mm)
+    const sideM = 60;
+    drawParedeHeader(
+      ctx,
+      artRight ? sideM : artW + gapH,
+      0,
+      W - artW - gapH - sideM,
+      artW,
+      style,
+      opts.year,
+      opts.showTitle,
+      opts.showYear,
+    );
+
+    const topGap = 64;
+    const bottomM = 92;
+    const gapX = 50;
+    const gapY = 46;
+    const gridY0 = artW + topGap;
+    const cellW = (W - sideM * 2 - gapX * 2) / 3;
+    const cellH = (H - gridY0 - bottomM - gapY * 3) / 4;
+    for (let m = 0; m < 12; m++) {
+      const col = m % 3;
+      const row = Math.floor(m / 3);
+      drawParedeMonth(
+        ctx,
+        m + 1,
+        sideM + col * (cellW + gapX),
         gridY0 + row * (cellH + gapY),
         cellW,
         cellH,

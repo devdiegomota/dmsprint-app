@@ -241,7 +241,11 @@ export default function CalendarioPage() {
   /** Altura da banda de arte do parede em px — editor e PDF usam a mesma. */
   const paredeArtH = paredeArtHeightPx(artHeightMm);
   /** Layout de lado (esquerda/direita) — arte ocupa a altura toda da folha. */
-  const isParedeSide = isParede && paredeLayout !== "topo";
+  const isParedeLado = isParede && (paredeLayout === "esquerda" || paredeLayout === "direita");
+  /** Layout de canto (Task 41) — arte quadrada num canto superior, bloco de
+   * cabeçalho no canto oposto e meses em grade 3 × 4. */
+  const isParedeCanto =
+    isParede && (paredeLayout === "canto-esquerda" || paredeLayout === "canto-direita");
   /** Largura da arte de lado em px de impressão — editor e PDF usam a mesma. */
   const paredeSideArtW = paredeSideArtWidthPx(sideArtWidthMm);
   const slotCount = isA4
@@ -302,7 +306,7 @@ export default function CalendarioPage() {
       toast({
         title: "Arte quadrada — folha mudou para a arte à esquerda",
         description:
-          "No layout de lado os 12 meses ficam maiores (grade 2 × 6). Troque o lado ou volte ao topo no card Layout da folha.",
+          "No layout de lado os 12 meses ficam maiores (grade 2 × 6). Escolha entre os 5 layouts no card Layout da folha.",
       });
     }
   };
@@ -809,8 +813,8 @@ export default function CalendarioPage() {
               <CardContent>
                 <ArtPlacementEditor
                   art={artsRef.current[selected]}
-                  bandW={isParede ? (isParedeSide ? paredeSideArtW : SHEET_W_PX) : artW}
-                  bandH={isParede ? (isParedeSide ? SHEET_H_PX : paredeArtH) : legH}
+                  bandW={isParede ? (isParedeLado || isParedeCanto ? paredeSideArtW : SHEET_W_PX) : artW}
+                  bandH={isParede ? (isParedeLado ? SHEET_H_PX : isParedeCanto ? paredeSideArtW : paredeArtH) : legH}
                   placement={placements[selected] ?? DEFAULT_PLACEMENT}
                   onChange={(p) =>
                     setPlacements((prev) => prev.map((x, i) => (i === selected ? p : x)))
@@ -897,9 +901,10 @@ export default function CalendarioPage() {
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">Layout da folha</CardTitle>
                 <CardDescription>
-                  Arte quadrada fica melhor de lado: os 12 meses passam para a outra metade em
-                  grade 2 × 6 e ficam ~25% maiores. Ao enviar uma arte quadrada o app muda para
-                  a esquerda sozinho — daí é só escolher aqui se preferir o outro lado ou o topo.
+                  Arte quadrada fica melhor de lado ou no canto superior: de lado os 12 meses
+                  passam para a grade 2 × 6; no canto eles descem para a grade 3 × 4 de largura
+                  total, com o bloco de ano e título no canto oposto. Ao enviar uma arte quadrada
+                  o app muda para a esquerda sozinho — daí é só escolher aqui entre os 5 layouts.
                 </CardDescription>
               </CardHeader>
               <CardContent className="grid grid-cols-3 gap-2">
@@ -956,13 +961,16 @@ export default function CalendarioPage() {
             </Card>
           )}
 
-          {isParedeSide && (
+          {(isParedeLado || isParedeCanto) && (
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">Largura da área da arte</CardTitle>
+                <CardTitle className="text-base">
+                  {isParedeCanto ? "Tamanho da arte do canto" : "Largura da área da arte"}
+                </CardTitle>
                 <CardDescription>
-                  A faixa vertical leva a arte pela altura toda da folha — os 12 meses em grade
-                  2 × 6 ocupam o resto da largura.
+                  {isParedeCanto
+                    ? "A arte quadrada ocupa o canto superior e o bloco com o ano e o título fica no canto oposto — os 12 meses passam para a grade 3 × 4 de largura total."
+                    : "A faixa vertical leva a arte pela altura toda da folha — os 12 meses em grade 2 × 6 ocupam o resto da largura."}
                 </CardDescription>
               </CardHeader>
               <CardContent className="grid gap-2">
@@ -995,10 +1003,13 @@ export default function CalendarioPage() {
           {(isA4 || isParede) && (
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">Rodapé da arte</CardTitle>
+                <CardTitle className="text-base">
+                  {isParedeCanto ? "Ano e título" : "Rodapé da arte"}
+                </CardTitle>
                 <CardDescription>
-                  O título e o ano impressos sobre a arte na base da faixa, e a sombra que dá
-                  contraste a eles — desligue quando a arte já traz esses textos.
+                  {isParedeCanto
+                    ? "O ano e o título compõem o bloco ao lado da arte — desligue quando a arte ou a sua marca já trazem esses textos."
+                    : "O título e o ano impressos sobre a arte na base da faixa, e a sombra que dá contraste a eles — desligue quando a arte já traz esses textos."}
                 </CardDescription>
               </CardHeader>
               <CardContent className="grid gap-3">
@@ -1026,29 +1037,44 @@ export default function CalendarioPage() {
                     </Label>
                   </div>
                 </div>
-                <input
-                  id="scrim-range"
-                  type="range"
-                  min={SCRIM_MIN_MM}
-                  max={SCRIM_MAX_MM}
-                  step={1}
-                  value={scrimMm}
-                  onChange={(e) => setScrimMm(Number(e.target.value))}
-                  className="w-full accent-primary"
-                  aria-label="Altura da sombra em milímetros"
-                />
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>0 mm (sem sombra)</span>
-                  <span className="text-sm font-semibold text-foreground">
-                    {fmtMm(scrimMm)} mm
-                  </span>
-                  <span>{SCRIM_MAX_MM} mm</span>
-                </div>
+                {!isParedeCanto && (
+                  <>
+                    <input
+                      id="scrim-range"
+                      type="range"
+                      min={SCRIM_MIN_MM}
+                      max={SCRIM_MAX_MM}
+                      step={1}
+                      value={scrimMm}
+                      onChange={(e) => setScrimMm(Number(e.target.value))}
+                      className="w-full accent-primary"
+                      aria-label="Altura da sombra em milímetros"
+                    />
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>0 mm (sem sombra)</span>
+                      <span className="text-sm font-semibold text-foreground">
+                        {fmtMm(scrimMm)} mm
+                      </span>
+                      <span>{SCRIM_MAX_MM} mm</span>
+                    </div>
+                  </>
+                )}
                 <p className="text-xs text-muted-foreground">
-                  Sombra padrão de {SCRIM_DEFAULT_MM} mm; em 0 mm ela some. Sem título e ano, a
-                  sombra não é aplicada — a arte aparece inteira, do jeito que o cliente mandou.
-                  Se os textos ficarem difíceis de ler, ajuste a cor dos textos gerais na seção
-                  Estilo. {isA4 ? "Vale para frente e verso." : "Vale para a arte do topo."}
+                  {!isParedeCanto && (
+                    <>
+                      Sombra padrão de {SCRIM_DEFAULT_MM} mm; em 0 mm ela some. Sem título e ano, a
+                      sombra não é aplicada — a arte aparece inteira, do jeito que o cliente mandou.
+                      Se os textos ficarem difíceis de ler, ajuste a cor dos textos gerais na seção
+                      Estilo.{" "}
+                    </>
+                  )}
+                  {isA4
+                    ? "Vale para frente e verso."
+                    : isParedeCanto
+                      ? "No layout de canto a arte aparece inteira — a sombra não é usada."
+                      : isParedeLado
+                        ? "Vale para a arte de lado."
+                        : "Vale para a arte do topo."}
                 </p>
               </CardContent>
             </Card>
@@ -1270,9 +1296,11 @@ export default function CalendarioPage() {
               {isA4
                 ? "A folha sai com a metade de cima de cabeça para baixo (o verso da tenda) — é assim mesmo, é impressa frente-e-verso."
                 : isParede
-                  ? isParedeSide
+                  ? isParedeLado
                     ? "A arte de lado e os 12 meses na outra metade em grade 2 × 6 — a folha sai exatamente assim: sem dobra e sem corte."
-                    : "A arte no topo e os 12 meses em grade — a folha sai exatamente assim: sem dobra e sem corte."
+                    : isParedeCanto
+                      ? "A arte no canto, o bloco de ano e título no canto oposto e os 12 meses em grade 3 × 4 — a folha sai exatamente assim: sem dobra e sem corte."
+                      : "A arte no topo e os 12 meses em grade — a folha sai exatamente assim: sem dobra e sem corte."
                   : selected === 0
                     ? `Capa com o título e o ano ${CALENDAR_YEAR}.`
                     : selected < PANEL_COUNT

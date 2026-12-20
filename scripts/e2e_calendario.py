@@ -20,6 +20,10 @@ Task 40: meses do parede redesenhados (legenda de feriados ~2× maior, feriado
 com bola cheia, régua de dois tons) e layouts DE LADO para arte quadrada —
 upload quadrado troca para "Arte à esquerda" sozinho, lado direito espelha,
 slider de largura da faixa lateral e PDF próprio validado por pixel.
+Task 41: arte quadrada no CANTO superior (esquerdo/direito) com bloco de
+cabeçalho (ano + título) no canto oposto e meses em grade 3 × 4 de largura
+total — pixels na prévia e no PDF dos dois cantos, toggles no bloco e slider
+de tamanho da arte do canto.
 
 Saídas: /tmp/render/cal-e2e-*.png (prévias), /tmp/cal-a4.pdf, /tmp/cal-teste.pdf,
 /tmp/cal-parede.pdf e /tmp/cal-parede-lado.pdf.
@@ -41,6 +45,7 @@ PDF_A4 = "/tmp/cal-a4.pdf"
 PDF_13 = "/tmp/cal-teste.pdf"
 PDF_PAREDE = "/tmp/cal-parede.pdf"
 PDF_PAREDE_LADO = "/tmp/cal-parede-lado.pdf"
+PDF_PAREDE_CANTO = "/tmp/cal-parede-canto.pdf"
 
 falhas = []
 
@@ -611,6 +616,88 @@ with sync_playwright() as p:
     dez_box = (860, 1435, 1180, 1495)   # "Dezembro" na 6ª linha, 2ª coluna da grade 2 × 6
     dez_verm = conta_cor(pag, dez_box, "#ff0000", 70)
     checar(dez_verm > 15, f"PDF lado: 'Dezembro' fecha a grade 2 × 6 no canto inferior ({dez_verm} px)")
+
+    # ============ Task 41: arte quadrada no CANTO superior (esq/dir) =========
+    txt = page.locator("main").inner_text()
+    checar("Arte no canto esquerdo" in txt and "Arte no canto direito" in txt,
+           "card 'Layout da folha' agora oferece os 5 layouts (cantos, Task 41)")
+    page.locator("[data-testid='layout-canto-esquerda']").click()
+    page.wait_for_timeout(900)
+    checar(page.locator("[data-testid='layout-canto-esquerda']").get_attribute("aria-pressed") == "true",
+           "botão 'Arte no canto esquerdo' seleciona o layout de canto")
+    checar(page.locator("#art-height-range").count() == 0, "slider de altura some no layout de canto")
+    checar(page.locator("#art-side-width-range").count() == 1,
+           "slider de TAMANHO da arte aparece no layout de canto")
+    checar("Tamanho da arte do canto" in page.locator("main").inner_text(),
+           "card do slider muda para 'Tamanho da arte do canto'")
+
+    # Prévia: arte verde no canto superior esquerdo; tint claro do bloco de
+    # cabeçalho no canto oposto; folga da grade 3 × 4 branca (a arte do canto
+    # não tem rodapé — nada de scrim/texto sobre ela).
+    px_canto = previa_rgb(0.10, 0.10)
+    checar(px_canto[0] < 130 and px_canto[1] > 90 and px_canto[2] < 140,
+           f"arte quadrada ocupa o canto superior esquerdo {tuple(px_canto)}")
+    px_bloco = previa_rgb(0.70, 0.04)
+    checar(sum(px_bloco) > 700, f"bloco de cabeçalho claro no canto oposto {tuple(px_bloco)}")
+    px_gap = previa_rgb(0.335, 0.468)
+    checar(sum(px_gap) > 700, f"folga da grade 3 × 4 branca na prévia {tuple(px_gap)}")
+
+    # Os toggles controlam o BLOCO (não há rodapé sobre a arte no canto):
+    # desligar o ano recompõe a prévia; religar restaura.
+    src_bloco = previa.get_attribute("src")
+    page.locator("[data-testid='show-year-switch']").click()
+    page.wait_for_timeout(900)
+    checar(previa.get_attribute("src") != src_bloco,
+           "ano desligado recompõe o bloco de cabeçalho (canto)")
+    page.locator("[data-testid='show-year-switch']").click()
+    page.wait_for_timeout(900)
+
+    # Slider do canto: 105 mm recompõe; de volta ao padrão 85 mm.
+    src_c0 = previa.get_attribute("src")
+    page.locator("#art-side-width-range").focus()
+    page.keyboard.press("End")
+    page.wait_for_timeout(900)
+    checar(previa.get_attribute("src") != src_c0, "canto em 105 mm recompõe a prévia")
+    for _ in range(20):  # 105 − 20 × 1 = 85 mm
+        page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(900)
+
+    # PDF do canto esquerdo: arte verde no canto, folga branca até o bloco,
+    # glifos do ano/título no bloco, 'Janeiro' abrindo a grade 3 × 4 e
+    # 'Dezembro' no canto inferior direito.
+    with page.expect_download(timeout=180000) as dl:
+        page.get_by_role("button", name="Gerar PDF e baixar").click()
+    dl.value.save_as(PDF_PAREDE_CANTO)
+    r = PdfReader(PDF_PAREDE_CANTO)
+    checar(len(r.pages) == 1, f"1 página no PDF do parede de canto (encontradas: {len(r.pages)})")
+    subprocess.run(["pdftoppm", "-r", "150", "-jpeg", "-jpegopt", "quality=95",
+                    PDF_PAREDE_CANTO, "/tmp/render/cal-canto"], check=True)
+    pag = "/tmp/render/cal-canto-1.jpg"
+    im = Image.open(pag).convert("RGB")
+    arte_c = im.getpixel((100, 100))    # interior da arte verde (85 mm ≈ 502 px @150)
+    brecha_c = im.getpixel((518, 250))  # entre o fim da arte (502) e o bloco (534)
+    checar(arte_c[0] < 130 and arte_c[1] > 90 and arte_c[2] < 140,
+           f"PDF canto: arte verde no canto superior esquerdo {arte_c}")
+    checar(sum(brecha_c) > 700, f"PDF canto: folga branca entre a arte e o bloco {brecha_c}")
+    bloco_nw = sum(1 for px in im.crop((534, 20, 1200, 500)).getdata() if sum(px) < 600)
+    checar(bloco_nw > 3000, f"PDF canto: ano/título desenhados no bloco ({bloco_nw} px de glifos)")
+    jane_box = (30, 535, 230, 578)      # "Janeiro" do 1º mês (grade começa ≈ y 534 @150)
+    jane_verm = conta_cor(pag, jane_box, "#ff0000", 70)
+    checar(jane_verm > 15, f"PDF canto: 'Janeiro' vermelho abre a grade 3 × 4 ({jane_verm} px)")
+    dez_box = (830, 1425, 1180, 1492)   # "Dezembro" na 3ª linha, 3ª coluna
+    dez_verm = conta_cor(pag, dez_box, "#ff0000", 70)
+    checar(dez_verm > 15, f"PDF canto: 'Dezembro' fecha a grade 3 × 4 no canto inferior ({dez_verm} px)")
+
+    # Canto direito: espelha — arte no canto superior direito, bloco à esquerda.
+    page.locator("[data-testid='layout-canto-direita']").click()
+    page.wait_for_timeout(900)
+    checar(page.locator("[data-testid='layout-canto-direita']").get_attribute("aria-pressed") == "true",
+           "botão 'Arte no canto direito' seleciona o layout espelhado")
+    px_canto_d = previa_rgb(0.90, 0.10)
+    checar(px_canto_d[0] < 130 and px_canto_d[1] > 90 and px_canto_d[2] < 140,
+           f"arte agora no canto superior direito {tuple(px_canto_d)}")
+    px_bloco_d = previa_rgb(0.30, 0.04)
+    checar(sum(px_bloco_d) > 700, f"bloco de cabeçalho agora à esquerda {tuple(px_bloco_d)}")
 
     # Voltar ao topo: slider de altura volta (o layout NÃO re-troca sem upload novo).
     page.locator("[data-testid='layout-topo']").click()
