@@ -217,6 +217,12 @@ export default function CalendarioPage() {
   const [paredeLayout, setParedeLayout] = useState<ParedeLayout>("topo");
   /** Largura da arte DE LADO em mm — os meses 2 × 6 ocupam o resto da largura. */
   const [sideArtWidthMm, setSideArtWidthMm] = useState(PAREDE_SIDE_W_DEFAULT_MM);
+  /** Arte do cabeçalho (Task 42): no layout de canto, uma SEGUNDA arte
+   * quadrada pode substituir o bloco de ano/título do canto oposto. */
+  const [useHeaderArt, setUseHeaderArt] = useState(false);
+  /** Cor própria do ano no bloco de cabeçalho (Task 42) — null usa a cor de
+   * destaque (comportamento padrão). */
+  const [yearColor, setYearColor] = useState<string | null>(null);
   /** Posicionamento da arte por slot (editor arrastar/zoom). */
   const [placements, setPlacements] = useState<ArtPlacement[]>([
     DEFAULT_PLACEMENT,
@@ -248,13 +254,23 @@ export default function CalendarioPage() {
     isParede && (paredeLayout === "canto-esquerda" || paredeLayout === "canto-direita");
   /** Largura da arte de lado em px de impressão — editor e PDF usam a mesma. */
   const paredeSideArtW = paredeSideArtWidthPx(sideArtWidthMm);
+  /** 2º slot do cabeçalho (Task 42): canto + "arte no lugar do ano" ligado. */
+  const paredeHeaderSlot = isParedeCanto && useHeaderArt;
   const slotCount = isA4
     ? A4_SLOT_LABELS.length
     : isParede
-      ? PAREDE_SLOT_LABELS.length
+      ? paredeHeaderSlot
+        ? 2
+        : PAREDE_SLOT_LABELS.length
       : PANEL_COUNT;
   const slotLabel = (i: number) =>
-    isA4 ? A4_SLOT_LABELS[i] : isParede ? paredeArtLabel(paredeLayout) : panelLabel(i);
+    isA4
+      ? A4_SLOT_LABELS[i]
+      : isParede
+        ? i === 0 || !paredeHeaderSlot
+          ? paredeArtLabel(paredeLayout)
+          : "Arte do cabeçalho"
+        : panelLabel(i);
   const filled = thumbs.slice(0, slotCount).filter(Boolean).length;
   const allFilled = filled === slotCount;
   const note = qualityNote(artsRef.current[selected], isA4 ? artWidthMm : 210);
@@ -265,6 +281,18 @@ export default function CalendarioPage() {
   const switchFormat = (next: CalFormat) => {
     setFormat(next);
     setSelected(0);
+    if (next === "parede") {
+      // O parede só usa o slot 0 por padrão: limpa qualquer arte herdada de
+      // outro formato para o 2º slot do cabeçalho (Task 42) começar vazio —
+      // sem fazer uma arte antiga aparecer de surpresa no bloco.
+      artsRef.current[1] = null;
+      setThumbs((prev) => {
+        const copy = [...prev];
+        copy[1] = null;
+        return copy;
+      });
+      setPlacements((prev) => [prev[0], DEFAULT_PLACEMENT]);
+    }
   };
 
   /** Troca o ano; se o título ainda é o automático "Calendário AAAA", acompanha. */
@@ -417,6 +445,9 @@ export default function CalendarioPage() {
             showYear,
             year,
             placement: placements[0],
+            yearColor,
+            headerArt: paredeHeaderSlot ? (artsRef.current[1] ?? null) : null,
+            headerPlacement: placements[1],
           });
           const url = sheet.toDataURL("image/jpeg", 0.9);
           if (alive) {
@@ -439,7 +470,7 @@ export default function CalendarioPage() {
       alive = false;
       clearTimeout(timer);
     };
-  }, [selected, style, version, isA4, isParede, footMm, artWidthMm, artHeightMm, paredeLayout, sideArtWidthMm, scrimMm, showTitle, showYear, year, placements]);
+  }, [selected, style, version, isA4, isParede, footMm, artWidthMm, artHeightMm, paredeLayout, sideArtWidthMm, scrimMm, showTitle, showYear, year, placements, paredeHeaderSlot, yearColor]);
 
   const handleExtractColor = () => {
     // No A4 único a referência é a arte da frente; nos 13 cartões, a do painel aberto.
@@ -527,6 +558,9 @@ export default function CalendarioPage() {
           showYear,
           year,
           placement: placements[0],
+          yearColor,
+          headerArt: paredeHeaderSlot ? (artsRef.current[1] ?? null) : null,
+          headerPlacement: placements[1],
         });
         setExportProgress(60);
         await tick();
@@ -705,12 +739,16 @@ export default function CalendarioPage() {
                 {isA4
                   ? "Frente e verso. Sem arte no verso, a frente é repetida automaticamente."
                   : isParede
-                    ? "A arte do topo da folha — os 12 meses são gerados pelo app."
+                    ? paredeHeaderSlot
+                      ? "As duas artes da folha (canto e cabeçalho) — os 12 meses são gerados pelo app."
+                      : isParedeCanto
+                        ? "A arte do canto da folha — os 12 meses são gerados pelo app."
+                        : "A arte do topo da folha — os 12 meses são gerados pelo app."
                     : "Capa + 12 meses. \u0022Enviar várias\u0022 preenche em ordem alfabética dos arquivos."}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              <div className={isA4 ? "grid grid-cols-2 gap-2" : isParede ? "grid grid-cols-1 gap-2" : "grid grid-cols-3 gap-2"}>
+              <div className={isA4 ? "grid grid-cols-2 gap-2" : isParede ? (isParedeCanto ? "grid grid-cols-2 gap-2" : "grid grid-cols-1 gap-2") : "grid grid-cols-3 gap-2"}>
                 {Array.from({ length: slotCount }, (_, i) => {
                   const thumb = thumbs[i];
                   const active = selected === i;
@@ -732,7 +770,9 @@ export default function CalendarioPage() {
                             isA4
                               ? "aspect-[3/4] w-full object-cover"
                               : isParede
-                                ? "aspect-[210/120] w-full object-cover"
+                                ? isParedeCanto
+                                  ? "aspect-square w-full object-cover"
+                                  : "aspect-[210/120] w-full object-cover"
                                 : "aspect-[210/148.5] w-full object-cover"
                           }
                         />
@@ -742,7 +782,9 @@ export default function CalendarioPage() {
                             isA4
                               ? "aspect-[3/4]"
                               : isParede
-                                ? "aspect-[210/120]"
+                                ? isParedeCanto
+                                  ? "aspect-square"
+                                  : "aspect-[210/120]"
                                 : "aspect-[210/148.5]"
                           } w-full items-center justify-center border-dashed bg-muted/50 text-muted-foreground`}
                         >
@@ -1008,7 +1050,7 @@ export default function CalendarioPage() {
                 </CardTitle>
                 <CardDescription>
                   {isParedeCanto
-                    ? "O ano e o título compõem o bloco ao lado da arte — desligue quando a arte ou a sua marca já trazem esses textos."
+                    ? "O ano e o título compõem o bloco ao lado da arte — com cor própria para o ano, ou trocados por uma segunda arte quadrada se quiser."
                     : "O título e o ano impressos sobre a arte na base da faixa, e a sombra que dá contraste a eles — desligue quando a arte já traz esses textos."}
                 </CardDescription>
               </CardHeader>
@@ -1037,6 +1079,56 @@ export default function CalendarioPage() {
                     </Label>
                   </div>
                 </div>
+                {isParedeCanto && (
+                  <>
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          id="header-art"
+                          data-testid="header-art-switch"
+                          checked={useHeaderArt}
+                          onCheckedChange={setUseHeaderArt}
+                        />
+                        <Label htmlFor="header-art" className="text-sm font-normal">
+                          Arte no lugar do ano e título
+                        </Label>
+                      </div>
+                    </div>
+                    {!useHeaderArt && (
+                      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                        <div className="flex items-center gap-2">
+                          <input
+                            id="year-color"
+                            type="color"
+                            data-testid="year-color-input"
+                            value={yearColor ?? style.accentColor}
+                            onChange={(e) => setYearColor(e.target.value)}
+                            className="h-9 w-14 cursor-pointer rounded-md border bg-background p-1"
+                            aria-label="Cor do ano no bloco de cabeçalho"
+                          />
+                          <Label htmlFor="year-color" className="text-sm font-normal">
+                            Cor do ano
+                          </Label>
+                        </div>
+                        {yearColor && (
+                          <button
+                            type="button"
+                            data-testid="year-color-reset"
+                            onClick={() => setYearColor(null)}
+                            className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                          >
+                            voltar à cor de destaque
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    <p className="text-xs text-muted-foreground">
+                      {useHeaderArt
+                        ? "O bloco do canto oposto vira um segundo espaço de arte quadrada (do mesmo tamanho da arte do canto) — envie a arte no 2º slot da seção Artes e ajuste com o mesmo editor de posicionamento."
+                        : "O ano usa a cor de destaque por padrão; escolha uma cor própria acima se quiser. Com a arte do cabeçalho ligada, ela substitui o ano, a régua e o título."}
+                    </p>
+                  </>
+                )}
                 {!isParedeCanto && (
                   <>
                     <input

@@ -24,6 +24,10 @@ Task 41: arte quadrada no CANTO superior (esquerdo/direito) com bloco de
 cabeçalho (ano + título) no canto oposto e meses em grade 3 × 4 de largura
 total — pixels na prévia e no PDF dos dois cantos, toggles no bloco e slider
 de tamanho da arte do canto.
+Task 42: cor PRÓPRIA para o ano do bloco (input no card Ano e título, com
+volta à cor de destaque) e ARTE DO CABEÇALHO — uma segunda arte quadrada
+substitui o bloco de ano/título (2º slot na seção Artes, editor próprio,
+PDF validado por pixel).
 
 Saídas: /tmp/render/cal-e2e-*.png (prévias), /tmp/cal-a4.pdf, /tmp/cal-teste.pdf,
 /tmp/cal-parede.pdf e /tmp/cal-parede-lado.pdf.
@@ -46,6 +50,7 @@ PDF_13 = "/tmp/cal-teste.pdf"
 PDF_PAREDE = "/tmp/cal-parede.pdf"
 PDF_PAREDE_LADO = "/tmp/cal-parede-lado.pdf"
 PDF_PAREDE_CANTO = "/tmp/cal-parede-canto.pdf"
+PDF_PAREDE_CANTO_ARTE = "/tmp/cal-parede-canto-arte.pdf"
 
 falhas = []
 
@@ -631,6 +636,17 @@ with sync_playwright() as p:
     checar("Tamanho da arte do canto" in page.locator("main").inner_text(),
            "card do slider muda para 'Tamanho da arte do canto'")
 
+    # Cor do ano (Task 42): o ano usa a cor de destaque por padrão; uma cor
+    # própria (#ff9900, laranja — longe das cores de teste) recompõe a prévia.
+    checar(page.locator("[data-testid='year-color-input']").count() == 1,
+           "campo 'Cor do ano' presente no card Ano e título (canto)")
+    src_ano = previa.get_attribute("src")
+    set_color_input(page, "[data-testid='year-color-input']", "#ff9900")
+    page.wait_for_timeout(900)
+    checar(previa.get_attribute("src") != src_ano, "cor própria do ano recompõe a prévia (canto)")
+    checar(page.locator("[data-testid='year-color-reset']").count() == 1,
+           "botão 'voltar à cor de destaque' aparece com cor própria definida")
+
     # Prévia: arte verde no canto superior esquerdo; tint claro do bloco de
     # cabeçalho no canto oposto; folga da grade 3 × 4 branca (a arte do canto
     # não tem rodapé — nada de scrim/texto sobre ela).
@@ -688,6 +704,16 @@ with sync_playwright() as p:
     dez_verm = conta_cor(pag, dez_box, "#ff0000", 70)
     checar(dez_verm > 15, f"PDF canto: 'Dezembro' fecha a grade 3 × 4 no canto inferior ({dez_verm} px)")
 
+    # O ano saiu na COR PRÓPRIA (#ff9900) — glifos do "2027" no bloco @150 — e
+    # o botão de restauração devolve a cor de destaque.
+    ano_box = (660, 150, 1090, 280)
+    ano_lar = conta_cor(pag, ano_box, "#ff9900", 60)
+    checar(ano_lar > 3000, f"PDF canto: ano impresso na cor própria #ff9900 ({ano_lar} px)")
+    page.locator("[data-testid='year-color-reset']").click()
+    page.wait_for_timeout(900)
+    checar(page.locator("[data-testid='year-color-input']").input_value() != "#ff9900",
+           "voltar à cor de destaque restaura a cor padrão do ano")
+
     # Canto direito: espelha — arte no canto superior direito, bloco à esquerda.
     page.locator("[data-testid='layout-canto-direita']").click()
     page.wait_for_timeout(900)
@@ -698,6 +724,55 @@ with sync_playwright() as p:
            f"arte agora no canto superior direito {tuple(px_canto_d)}")
     px_bloco_d = previa_rgb(0.30, 0.04)
     checar(sum(px_bloco_d) > 700, f"bloco de cabeçalho agora à esquerda {tuple(px_bloco_d)}")
+
+    # ============ Task 42: ARTE DO CABEÇALHO no lugar do ano/título =========
+    page.locator("[data-testid='layout-canto-esquerda']").click()
+    page.wait_for_timeout(700)
+    page.locator("[data-testid='header-art-switch']").click()
+    page.wait_for_selector("button[aria-label*='Arte do cabeçalho']", timeout=10000)
+    page.wait_for_timeout(600)
+    txt = page.locator("main").inner_text()
+    checar("Arte do cabeçalho" in txt and "Artes (1/2)" in txt,
+           "switch liga o 2º slot 'Arte do cabeçalho' (Task 42)")
+    page.locator("button[aria-label*='Arte do cabeçalho']").click()
+    page.wait_for_timeout(400)
+    single.set_input_files("/tmp/cal-artes/00-capa.jpg")
+    page.wait_for_timeout(2500)
+    checar("Artes (2/2)" in page.locator("main").inner_text(),
+           "capa azul preenche o 2º slot (Artes 2/2)")
+
+    # Prévia: azul liso da capa no bloco (canto oposto, ponto (¼w, ½h) da arte)
+    # — o ano, a régua e o título não são mais desenhados.
+    px_cab = previa_rgb(0.567, 0.143)
+    checar(px_cab[0] < 130 and px_cab[2] > 140,
+           f"arte do cabeçalho (azul) ocupa o bloco no lugar do ano {tuple(px_cab)}")
+
+    # PDF com a arte do cabeçalho: azul da capa no bloco e NENHUM glifo
+    # laranja do ano sobrando.
+    with page.expect_download(timeout=180000) as dl:
+        page.get_by_role("button", name="Gerar PDF e baixar").click()
+    dl.value.save_as(PDF_PAREDE_CANTO_ARTE)
+    r = PdfReader(PDF_PAREDE_CANTO_ARTE)
+    checar(len(r.pages) == 1,
+           f"1 página no PDF do parede com arte no cabeçalho (encontradas: {len(r.pages)})")
+    subprocess.run(["pdftoppm", "-r", "150", "-jpeg", "-jpegopt", "quality=95",
+                    PDF_PAREDE_CANTO_ARTE, "/tmp/render/cal-cabeca"], check=True)
+    pag = "/tmp/render/cal-cabeca-1.jpg"
+    cab_azul = conta_cor(pag, (670, 225, 740, 275), "#1f77b4", 45)
+    checar(cab_azul > 400, f"PDF cabeçalho: azul liso da capa no bloco ({cab_azul} px)")
+    # Caixa SÓ dos glifos do ano (a capa tem barra amarela ~(250,204,21), que
+    # cai na tolerância do laranja — ficaria na caixa larga do bloco inteiro).
+    ano_sobrou = conta_cor(pag, (660, 150, 1090, 280), "#ff9900", 60)
+    checar(ano_sobrou == 0, f"PDF cabeçalho: ano substituído pela arte (0 px laranjas, {ano_sobrou})")
+
+    # Desligar: o bloco volta a ano/título e o 2º slot sai da seção Artes.
+    src_cab = previa.get_attribute("src")
+    page.locator("[data-testid='header-art-switch']").click()
+    page.wait_for_timeout(900)
+    checar(previa.get_attribute("src") != src_cab,
+           "desligar a arte do cabeçalho recompõe o bloco de ano/título")
+    checar("Artes (1/1)" in page.locator("main").inner_text(),
+           "seção Artes volta a 1/1 sem o cabeçalho")
 
     # Voltar ao topo: slider de altura volta (o layout NÃO re-troca sem upload novo).
     page.locator("[data-testid='layout-topo']").click()

@@ -140,6 +140,14 @@ export interface ParedeA4Options {
   year: number;
   /** Posicionamento da arte na banda. */
   placement: ArtPlacement;
+  /** Cor própria do ANO no bloco de cabeçalho (Task 42) — ausente/null usa a
+   * cor de destaque (comportamento da Task 41). Só layouts de canto. */
+  yearColor?: string | null;
+  /** Arte do cabeçalho (Task 42): quando presente, substitui o bloco de
+   * ano/título do layout de canto por uma SEGUNDA arte quadrada (cover). */
+  headerArt?: HTMLCanvasElement | null;
+  /** Posicionamento da arte do cabeçalho (editor do 2º slot). */
+  headerPlacement?: ArtPlacement;
 }
 
 // ---------------------------------------------------------------------------
@@ -372,11 +380,14 @@ function drawArtBand(
 }
 
 /**
- * Bloco de cabeçalho do layout de canto (Task 41): painel claro no canto
- * OPOSTO à arte, com o ano grande na cor de destaque, a régua de dois tons
- * (a mesma linguagem visual dos meses) e o título. Os toggles de título/ano
- * da página controlam este bloco; com os dois desligados ele não é desenhado
- * (a folha fica só com arte + meses).
+ * Bloco de cabeçalho do layout de canto (Tasks 41–42): por padrão é um painel
+ * claro no canto OPOSTO à arte, com o ano grande (na cor própria `yearColor`
+ * ou, sem ela, na cor de destaque), a régua de dois tons (a mesma linguagem
+ * visual dos meses) e o título. Os toggles de título/ano da página controlam
+ * este bloco; com os dois desligados ele não é desenhado (a folha fica só com
+ * arte + meses). Com `art` presente (Task 42) o bloco INTEIRO vira uma
+ * segunda arte quadrada em cover — o ano, a régua e o título não são
+ * desenhados e o painel também não.
  */
 function drawParedeHeader(
   ctx: CanvasRenderingContext2D,
@@ -388,8 +399,26 @@ function drawParedeHeader(
   year: number,
   showTitle: boolean,
   showYear: boolean,
+  art: HTMLCanvasElement | null,
+  placement: ArtPlacement,
+  yearColor?: string | null,
 ): void {
+  // Arte do cabeçalho (Task 42): segunda arte quadrada no lugar do bloco,
+  // com o MESMO posicionamento do editor (arraste/zoom/girar). Clipe ao bloco:
+  // em cover com zoom a arte transbordaria para os meses.
+  if (art) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(blockX, blockY, blockW, blockH);
+    ctx.clip();
+    ctx.translate(blockX, blockY);
+    const rect = computeArtRect(art, { width: blockW, height: blockH }, placement);
+    drawArtRotated(ctx, art, rect, placement.rot ?? 0);
+    ctx.restore();
+    return;
+  }
   if (!showTitle && !showYear) return;
+  const corAno = yearColor || style.accentColor;
   ctx.save();
 
   // Painel: tinta bem leve da cor dos meses sobre o branco da folha.
@@ -413,13 +442,13 @@ function drawParedeHeader(
   if (showYear) {
     y += yearSize;
     ctx.font = `900 ${yearSize}px ${FONT_STACK}`;
-    ctx.fillStyle = style.accentColor;
+    ctx.fillStyle = corAno;
     ctx.fillText(String(year), cx, y);
     y += gap;
     const ruleW = Math.round(blockW * 0.52);
     const segW = Math.round(ruleW * 0.4);
     const rx = cx - ruleW / 2;
-    ctx.fillStyle = style.accentColor;
+    ctx.fillStyle = corAno;
     ctx.fillRect(rx, y, segW, ruleH);
     ctx.globalAlpha = 0.16;
     ctx.fillStyle = style.monthColor;
@@ -515,6 +544,9 @@ export function composeParedeA4Sheet(
       opts.year,
       opts.showTitle,
       opts.showYear,
+      opts.headerArt ?? null,
+      opts.headerPlacement ?? opts.placement,
+      opts.yearColor,
     );
 
     const topGap = 64;

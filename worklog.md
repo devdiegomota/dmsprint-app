@@ -1090,3 +1090,37 @@ arte/bloco, 39.692 px de glifos no bloco (ano+título), "Janeiro" vermelho
 abrindo a grade (817 px), "Dezembro" fechando no canto inferior (1102 px);
 canto DIREITO espelhado por pixel na prévia. Build limpo (tsc sem erros nos
 arquivos do produto + eslint ok) e 116/116 checks verdes.
+
+## Task 42 — Parede A4: cor própria para o ano + ARTE DO CABEÇALHO no lugar do ano/título
+
+**Pedido do usuário:** no layout de canto, (1) teria como mudar a cor do ano?
+e (2) teria como colocar outra arte quadrada no lugar do ano, se quiser?
+
+**Cor do ano (Task 42):** `ParedeA4Options.yearColor` — o ANO do bloco de
+cabeçalho usa a cor de destaque por padrão (Task 41) e agora aceita cor
+própria: input "Cor do ano" no card "Ano e título" (só nos layouts de canto)
+com botão "voltar à cor de destaque" para restaurar. O SEGMENTO da régua de
+dois tons acompanha a cor do ano; o trilho neutro segue na cor dos meses.
+
+**Arte do cabeçalho:** `ParedeA4Options.headerArt` + `headerPlacement` —
+switch "Arte no lugar do ano e título" (mesmo card) transforma o bloco do
+canto oposto num SEGUNDO espaço de arte quadrada, do mesmo tamanho da arte do
+canto (S × S, cover com clipe ao bloco — zoom não invade os meses). O ano, a
+régua e o título não são desenhados (nem o painel de tinta). Sem arte
+enviada, o bloco volta a ano/título automaticamente (fallback). A seção
+Artes ganha o slot 2 ("Arte do cabeçalho") com miniatura QUADRADA e o MESMO
+editor de posicionamento (arraste/zoom/girar); upload no slot não rouba a
+paleta nem dispara auto-layout (só o slot 0 faz isso). UX: ao ENTRAR no
+formato parede, o slot 1 é limpo — arte herdada da tenda (verso) não aparece
+de surpresa no cabeçalho.
+
+**E2E (129 checks, eram 116):** 13 novos — campo "Cor do ano" presente; cor
+própria (#ff9900) recompõe a prévia; botão de restauração aparece e restaura;
+PDF: ano impresso em #ff9900 (24.571 px nos glifos); switch liga o 2º slot
+("Artes (1/2)"); capa azul preenche (2/2); prévia com azul liso da capa no
+bloco (31,120,180 no ponto ¼w/½h da arte); PDF com arte no cabeçalho: azul
+no bloco (3.500 px) e ZERO px laranjas na caixa dos glifos do ano (a capa de
+teste tem barra amarela ~(250,204,21) que cai na tolerância do laranja —
+por isso a caixa é só dos glifos); desligar recompõe o bloco e Artes volta a
+1/1. tsc/eslint limpos e conferência visual da folha (arte verde no canto +
+capa azul no cabeçalho + 12 meses).
