@@ -120,6 +120,48 @@ export function paredeSideArtWidthPx(sideArtWidthMm: number): number {
   return Math.round(mmToPx(mm));
 }
 
+export const PAREDE_CURVE_MAX_MM = 30;
+
+/** Envergadura da curva do rodapé da arte em px (300 DPI) — editor e PDF
+ * usam a mesma conversão: o visto é o impresso. 0 mm = borda reta. */
+export function paredeCurvePx(curveMm: number): number {
+  const mm = clamp(curveMm, 0, PAREDE_CURVE_MAX_MM);
+  return Math.round(mmToPx(mm));
+}
+
+/** Caminho do recorte da banda com o rodapé curvo (Task 43): a borda que
+ * enfrenta os meses é uma quadratic Bézier cujo PONTO MÉDIO desce/em/vem
+ * exatamente `curvePx` (controle a 2× — curva de arco suave como na
+ * referência do açaíteria). edge: "bottom" = borda inferior (banda do topo e
+ * arte do canto); "right" = borda interna à direita (banda à esquerda);
+ * "left" = borda interna à esquerda (banda à direita). */
+function bandPath(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  curvePx: number,
+  edge: "bottom" | "right" | "left",
+): void {
+  ctx.beginPath();
+  if (edge === "bottom") {
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, h);
+    ctx.quadraticCurveTo(w / 2, h + curvePx * 2, w, h);
+    ctx.lineTo(w, 0);
+  } else if (edge === "right") {
+    ctx.moveTo(0, 0);
+    ctx.lineTo(w, 0);
+    ctx.quadraticCurveTo(w + curvePx * 2, h / 2, w, h);
+    ctx.lineTo(0, h);
+  } else {
+    ctx.moveTo(w, 0);
+    ctx.lineTo(0, 0);
+    ctx.quadraticCurveTo(-curvePx * 2, h / 2, 0, h);
+    ctx.lineTo(w, h);
+  }
+  ctx.closePath();
+}
+
 export interface ParedeA4Options {
   /** Layout da folha (Tasks 40–41): topo, lado (esquerda/direita) ou canto
    * superior (canto-esquerda/canto-direita). */
@@ -148,6 +190,9 @@ export interface ParedeA4Options {
   headerArt?: HTMLCanvasElement | null;
   /** Posicionamento da arte do cabeçalho (editor do 2º slot). */
   headerPlacement?: ArtPlacement;
+  /** Envergadura da curva no rodapé da arte (Task 43), em mm — 0 a 30
+   * (padrão 0 = borda reta). A borda que enfrenta os meses desce no centro. */
+  curveMm?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -343,12 +388,16 @@ function drawArtBand(
   showTitle: boolean,
   showYear: boolean,
   placement: ArtPlacement,
+  curvePx = 0,
+  curveEdge: "bottom" | "right" | "left" = "bottom",
 ): void {
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(bandX, 0, bandW, bandH);
-  ctx.clip();
   ctx.translate(bandX, 0);
+  // Recorte: com envergadura > 0 o rodapé é curvo (Task 43) — a arte, o
+  // placeholder e o scrim ficam dentro do arco; em cover com zoom a arte
+  // transbordaria e invadiria os meses.
+  bandPath(ctx, bandW, bandH, curvePx, curveEdge);
+  ctx.clip();
   if (art) {
     // Clipe: em "cover" com zoom a arte transborda a banda e invadiria os
     // meses — recorta tudo à banda.
@@ -356,7 +405,16 @@ function drawArtBand(
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, bandW, bandH);
     }
-    const rect = computeArtRect(art, { width: bandW, height: bandH }, placement);
+    // Com curva (Task 43) a caixa de encaixe cresce NO SENTIDO DO ARCO — sem
+    // isso uma arte cujo cover preenche a caixa exata (quadrada no canto)
+    // deixaria a barriga da curva branca. Na borda "left" a barriga cresce
+    // para x negativo: desloca o retângulo para cobri-la.
+    const extBox =
+      curveEdge === "bottom"
+        ? { width: bandW, height: bandH + curvePx }
+        : { width: bandW + curvePx, height: bandH };
+    const rect = computeArtRect(art, extBox, placement);
+    if (curveEdge === "left") rect.dx -= curvePx;
     drawArtRotated(ctx, art, rect, placement.rot ?? 0);
   } else {
     ctx.fillStyle = "#e7e5e4";
@@ -372,9 +430,15 @@ function drawArtBand(
   ctx.restore();
 
   // Rodapé sobre a arte (título + ano + scrim — Tasks 37/38) com o MESMO
-  // desenho da tenda: traduz para a lateral direita, escala s = 0,9.
+  // desenho da tenda: traduz para a lateral direita, escala s = 0,9. Com
+  // curva (Task 43) o scrim acompanha o arco do rodapé — recortado ao mesmo
+  // caminho da banda (o texto fica dentro do arco por ficar acima da borda).
   ctx.save();
   ctx.translate(bandX, 0);
+  if (curvePx > 0) {
+    bandPath(ctx, bandW, bandH, curvePx, curveEdge);
+    ctx.clip();
+  }
   drawArtFooter(ctx, bandW, bandH, bandH, 0.9, style, year, scrimPx, showTitle, showYear);
   ctx.restore();
 }
@@ -486,6 +550,7 @@ export function composeParedeA4Sheet(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas 2D indisponível neste navegador.");
   const label = paredeArtLabel(opts.layout);
+  const curvePx = paredeCurvePx(opts.curveMm ?? 0);
 
   // Fundo branco: a banda recebe a arte; a área dos meses fica branca.
   ctx.fillStyle = "#ffffff";
@@ -493,7 +558,7 @@ export function composeParedeA4Sheet(
 
   if (opts.layout === "topo") {
     const artH = paredeArtHeightPx(opts.artHeightMm);
-    drawArtBand(ctx, art, 0, W, artH, label, style, opts.year, scrimPx, opts.showTitle, opts.showYear, opts.placement);
+    drawArtBand(ctx, art, 0, W, artH, label, style, opts.year, scrimPx, opts.showTitle, opts.showYear, opts.placement, curvePx);
 
     // ---- 12 meses em grade 4 × 3 ----
     const sideM = 60; // margem lateral dos meses (5 mm)
@@ -502,7 +567,7 @@ export function composeParedeA4Sheet(
     const gapX = 50;
     const gapY = 46;
     const gridX0 = sideM;
-    const gridY0 = artH + topGap;
+    const gridY0 = artH + topGap + curvePx; // com curva, meses começam abaixo do arco
     const cellW = (W - sideM * 2 - gapX * 3) / 4;
     const cellH = (H - gridY0 - bottomM - gapY * 2) / 3;
     for (let m = 0; m < 12; m++) {
@@ -530,7 +595,7 @@ export function composeParedeA4Sheet(
     const bandX = artRight ? W - artW : 0;
     // A arte aparece inteira: scrim 0 e título/ano desligados (o rodapé de
     // drawArtBand vira um no-op) — o bloco de cabeçalho assume esses textos.
-    drawArtBand(ctx, art, bandX, artW, artW, label, style, opts.year, 0, false, false, opts.placement);
+    drawArtBand(ctx, art, bandX, artW, artW, label, style, opts.year, 0, false, false, opts.placement, curvePx);
 
     const gapH = 64; // folga entre a arte e o bloco (~5,4 mm)
     const sideM = 60;
@@ -553,7 +618,7 @@ export function composeParedeA4Sheet(
     const bottomM = 92;
     const gapX = 50;
     const gapY = 46;
-    const gridY0 = artW + topGap;
+    const gridY0 = artW + topGap + curvePx; // com curva, meses começam abaixo do arco
     const cellW = (W - sideM * 2 - gapX * 2) / 3;
     const cellH = (H - gridY0 - bottomM - gapY * 3) / 4;
     for (let m = 0; m < 12; m++) {
@@ -577,10 +642,12 @@ export function composeParedeA4Sheet(
   const artW = paredeSideArtWidthPx(opts.sideArtWidthMm);
   const artRight = opts.layout === "direita";
   const bandX = artRight ? W - artW : 0;
-  drawArtBand(ctx, art, bandX, artW, H, label, style, opts.year, scrimPx, opts.showTitle, opts.showYear, opts.placement);
+  // Curva na borda INTERNA da faixa vertical (a que enfrenta os meses):
+  // banda à esquerda → arco pela direita; banda à direita → arco pela esquerda.
+  drawArtBand(ctx, art, bandX, artW, H, label, style, opts.year, scrimPx, opts.showTitle, opts.showYear, opts.placement, curvePx, artRight ? "left" : "right");
 
-  const monthsX0 = artRight ? 60 : artW + 56;
-  const monthsX1 = artRight ? W - artW - 56 : W - 60;
+  const monthsX0 = artRight ? 60 : artW + 56 + curvePx;
+  const monthsX1 = artRight ? W - artW - 56 - curvePx : W - 60;
   const gapX = 44;
   const gapY = 30;
   const padTop = 72;

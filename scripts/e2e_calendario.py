@@ -28,6 +28,11 @@ Task 42: cor PRÓPRIA para o ano do bloco (input no card Ano e título, com
 volta à cor de destaque) e ARTE DO CABEÇALHO — uma segunda arte quadrada
 substitui o bloco de ano/título (2º slot na seção Artes, editor próprio,
 PDF validado por pixel).
+Task 43: ENVERGADURA da curva no rodapé da arte (referência açaíteria) —
+slider 0–30 mm (0 = reto) em todos os layouts do parede; a borda que enfrenta
+os meses desce em arco no centro (Bézier quadrática, ponto médio = envergadura)
+e a grade desce junto — validado por pixel na prévia (topo/lado/canto) e no
+PDF (topo, com 'Janeiro' empurrado pelo arco).
 
 Saídas: /tmp/render/cal-e2e-*.png (prévias), /tmp/cal-a4.pdf, /tmp/cal-teste.pdf,
 /tmp/cal-parede.pdf e /tmp/cal-parede-lado.pdf.
@@ -50,6 +55,7 @@ PDF_13 = "/tmp/cal-teste.pdf"
 PDF_PAREDE = "/tmp/cal-parede.pdf"
 PDF_PAREDE_LADO = "/tmp/cal-parede-lado.pdf"
 PDF_PAREDE_CANTO = "/tmp/cal-parede-canto.pdf"
+PDF_PAREDE_CURVA = "/tmp/cal-parede-curva.pdf"
 PDF_PAREDE_CANTO_ARTE = "/tmp/cal-parede-canto-arte.pdf"
 
 falhas = []
@@ -540,6 +546,51 @@ with sync_playwright() as p:
     checar(base[0] > 180 and base[1] > 150 and base[2] < 140,
            f"PDF parede: arte girada — amarelo na parte de baixo {base}")
 
+    # ============ Task 43: ENVERGADURA — rodapé da arte em arco ==============
+    checar(page.locator("#curve-range").count() == 1
+           and page.locator("#curve-range").input_value() == "0",
+           "slider 'Envergadura da curva' presente e padrão 0 mm (borda reta)")
+    src_reto = previa.get_attribute("src")
+    page.locator("#curve-range").focus()
+    page.keyboard.press("End")
+    for _ in range(10):  # 30 − 10 = 20 mm
+        page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(900)
+    checar(previa.get_attribute("src") != src_reto, "envergadura 20 mm recompõe a prévia (topo)")
+
+    # O arco desce no CENTRO: ponto no meio, abaixo da borda reta (arte em
+    # 0.4040 da folha) mas acima do arco com 20 mm (0.4712) — vira arte
+    # (vermelho/amarelo girado, nunca branco); junto ao canto o arco quase
+    # não desce — segue branco.
+    px_arco = previa_rgb(0.5, 0.44)
+    checar(sum(px_arco) < 690, f"arco desce no centro: arte abaixo da borda reta {tuple(px_arco)}")
+    px_canto_arco = previa_rgb(0.02, 0.44)
+    checar(sum(px_canto_arco) > 700, f"junto ao canto o rodapé segue reto (branco) {tuple(px_canto_arco)}")
+
+    with page.expect_download(timeout=180000) as dl:
+        page.get_by_role("button", name="Gerar PDF e baixar").click()
+    dl.value.save_as(PDF_PAREDE_CURVA)
+    r = PdfReader(PDF_PAREDE_CURVA)
+    checar(len(r.pages) == 1, f"1 página no PDF do parede com curva (encontradas: {len(r.pages)})")
+    subprocess.run(["pdftoppm", "-r", "150", "-jpeg", "-jpegopt", "quality=95",
+                    PDF_PAREDE_CURVA, "/tmp/render/cal-curva"], check=True)
+    pag = "/tmp/render/cal-curva-1.jpg"
+    im = Image.open(pag).convert("RGB")
+    arco_meio = im.getpixel((620, 772))   # centro: abaixo da borda reta (709) e acima do arco (827)
+    arco_canto = im.getpixel((25, 772))   # canto esquerdo: fora do arco
+    checar(sum(arco_meio) < 690, f"PDF curva: arco desce no centro {arco_meio}")
+    checar(sum(arco_canto) > 700, f"PDF curva: cantos seguem retos (brancos) {arco_canto}")
+    jane_curva = conta_cor(pag, (32, 860, 180, 890), "#ff0000", 70)
+    checar(jane_curva > 15, f"PDF curva: 'Janeiro' desce junto com o arco ({jane_curva} px)")
+
+    src_20 = previa.get_attribute("src")
+    page.locator("#curve-range").focus()
+    page.keyboard.press("Home")
+    page.wait_for_timeout(900)
+    checar(page.locator("#curve-range").input_value() == "0"
+           and previa.get_attribute("src") != src_20,
+           "voltar a 0 mm restaura a borda reta")
+
     # ============ Task 40: meses maiores + layouts de lado (arte quadrada) ====
     txt = page.locator("main").inner_text()
     checar("Layout da folha" in txt and "Arte à esquerda" in txt and "Arte à direita" in txt,
@@ -563,6 +614,28 @@ with sync_playwright() as p:
            f"arte quadrada ocupa a lateral esquerda da prévia {tuple(px_esq)}")
     px_dir = previa_rgb(0.70, 0.177)
     checar(sum(px_dir) > 600, f"área dos meses à direita, branca nas folgas {tuple(px_dir)}")
+
+    # Curva no layout de LADO (Task 43): a borda INTERNA da faixa avança sobre
+    # os meses no meio da altura; em cima e embaixo segue reta.
+    src_lado_reto = previa.get_attribute("src")
+    page.locator("#curve-range").focus()
+    page.keyboard.press("End")
+    for _ in range(10):
+        page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(900)
+    checar(previa.get_attribute("src") != src_lado_reto, "envergadura 20 mm recompõe a prévia (lado)")
+    px_arco_lado = previa_rgb(0.48, 0.5)
+    checar(px_arco_lado[0] < 130 and px_arco_lado[1] > 90 and px_arco_lado[2] < 140,
+           f"arco lateral: arte avança sobre os meses no meio da folha {tuple(px_arco_lado)}")
+    px_reto_lado = previa_rgb(0.48, 0.02)
+    checar(sum(px_reto_lado) > 700, f"arco lateral: topo e base seguem retos {tuple(px_reto_lado)}")
+    src_lado_20 = previa.get_attribute("src")
+    page.locator("#curve-range").focus()
+    page.keyboard.press("Home")
+    page.wait_for_timeout(900)
+    checar(page.locator("#curve-range").input_value() == "0"
+           and previa.get_attribute("src") != src_lado_20,
+           "voltar a 0 mm restaura a lateral reta")
 
     # Cores de teste de novo (o upload da quadrada re-extraiu as cores da arte).
     set_color_input(page, "#month-color", "#ff0000")
@@ -657,6 +730,27 @@ with sync_playwright() as p:
     checar(sum(px_bloco) > 700, f"bloco de cabeçalho claro no canto oposto {tuple(px_bloco)}")
     px_gap = previa_rgb(0.335, 0.468)
     checar(sum(px_gap) > 700, f"folga da grade 3 × 4 branca na prévia {tuple(px_gap)}")
+
+    # Curva no layout de CANTO (Task 43): a base do quadrado desce no meio.
+    src_canto_reto = previa.get_attribute("src")
+    page.locator("#curve-range").focus()
+    page.keyboard.press("End")
+    for _ in range(15):  # 30 − 15 = 15 mm
+        page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(900)
+    checar(previa.get_attribute("src") != src_canto_reto, "envergadura 15 mm recompõe a prévia (canto)")
+    px_arco_canto = previa_rgb(0.202, 0.32)
+    checar(px_arco_canto[1] > px_arco_canto[0] + 30 and px_arco_canto[1] > px_arco_canto[2] + 20,
+           f"arco do canto: arte (verde — tom escuro na base da arte) desce abaixo da base reta {tuple(px_arco_canto)}")
+    px_reto_canto = previa_rgb(0.38, 0.32)
+    checar(sum(px_reto_canto) > 700, f"arco do canto: perto do bloco a base segue reta {tuple(px_reto_canto)}")
+    src_canto_15 = previa.get_attribute("src")
+    page.locator("#curve-range").focus()
+    page.keyboard.press("Home")
+    page.wait_for_timeout(900)
+    checar(page.locator("#curve-range").input_value() == "0"
+           and previa.get_attribute("src") != src_canto_15,
+           "voltar a 0 mm restaura a base reta do canto")
 
     # Os toggles controlam o BLOCO (não há rodapé sobre a arte no canto):
     # desligar o ano recompõe a prévia; religar restaura.

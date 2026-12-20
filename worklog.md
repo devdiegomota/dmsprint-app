@@ -1124,3 +1124,37 @@ teste tem barra amarela ~(250,204,21) que cai na tolerância do laranja —
 por isso a caixa é só dos glifos); desligar recompõe o bloco e Artes volta a
 1/1. tsc/eslint limpos e conferência visual da folha (arte verde no canto +
 capa azul no cabeçalho + 12 meses).
+
+## Task 43 — Parede A4: ENVERGADURA — rodapé da arte em arco (referência açaíteria)
+
+**Pedido do usuário:** mandou um calendário de parede de açaíteria (2027) com a
+mesma estrutura da nossa (arte no topo + 12 meses) e pediu o "efeito curvado
+no rodapé da arte" com regulagem de envergadura.
+
+**Geometria:** a borda da arte que enfrenta os meses é uma quadratic Bézier
+(`bandPath`) cujo PONTO MÉDIO desce exatamente a envergadura (controle a 2×) —
+arco suave como na referência. `ParedeA4Options.curveMm` (0–30 mm, padrão
+0 = borda reta) com `paredeCurvePx` (mesma conversão editor/PDF). Funciona nos
+TRÊS layouts: topo (borda inferior), lado (borda INTERNA esquerda/direita) e
+canto (base do quadrado).
+
+**Dois detalhes que fizeram diferença:**
+1. A caixa de encaixe da arte cresce NO SENTIDO DO ARCO (`extBox`) — sem isso,
+   arte cujo cover preenche a caixa exata (quadrada no canto) deixava a
+   barriga da curva BRANCA (topo/lado passaram por transbordar a banda por
+   acaso). Na borda "left" o retângulo desloca `dx -= curvePx`.
+2. A grade de meses desce junto (`gridY0`/`monthsX0/1` += curvePx) — a arte
+   nunca invade os meses em nenhuma regulagem; o scrim do rodapé é recortado
+   pelo mesmo caminho do arco (texto fica dentro por ficar acima da borda).
+
+**UI:** card "Envergadura da curva no rodapé da arte" nos 5 layouts do parede,
+slider 0–30 mm com "0 mm (borda reta)"; preview e PDF pela mesma composição.
+
+**E2E (146 checks, eram 129):** 17 novos — slider presente e padrão 0; 20 mm
+recompõem a prévia; arco desce no centro (ponto abaixo da borda reta vira
+ARTE: amarelo 253,215,52 no topo; verde no lado; verde-escura no canto — a
+quadrada de teste tem base (7,78,44), predicado ajustado para "esverdeado");
+cantos/topo-base seguem retos (brancos); PDF do topo com curva: arco no centro,
+cantos brancos e 'Janeiro' EMPURRADO pelo arco (480 px na caixa deslocada);
+voltar a 0 mm restaura a borda reta nos três layouts. tsc/eslint limpos;
+conferência visual: arco idêntico à referência. Amostra: download/amostra-envergadura.pdf.

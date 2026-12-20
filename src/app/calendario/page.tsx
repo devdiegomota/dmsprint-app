@@ -78,6 +78,7 @@ import {
   PAREDE_ART_H_DEFAULT_MM,
   PAREDE_ART_H_MAX_MM,
   PAREDE_ART_H_MIN_MM,
+  PAREDE_CURVE_MAX_MM,
   PAREDE_LAYOUT_LABELS,
   PAREDE_LAYOUT_ORDER,
   PAREDE_SIDE_W_DEFAULT_MM,
@@ -223,6 +224,8 @@ export default function CalendarioPage() {
   /** Cor própria do ano no bloco de cabeçalho (Task 42) — null usa a cor de
    * destaque (comportamento padrão). */
   const [yearColor, setYearColor] = useState<string | null>(null);
+  /** Envergadura da curva no rodapé da arte (Task 43) em mm — 0 = borda reta. */
+  const [curveMm, setCurveMm] = useState(0);
   /** Posicionamento da arte por slot (editor arrastar/zoom). */
   const [placements, setPlacements] = useState<ArtPlacement[]>([
     DEFAULT_PLACEMENT,
@@ -448,6 +451,7 @@ export default function CalendarioPage() {
             yearColor,
             headerArt: paredeHeaderSlot ? (artsRef.current[1] ?? null) : null,
             headerPlacement: placements[1],
+            curveMm,
           });
           const url = sheet.toDataURL("image/jpeg", 0.9);
           if (alive) {
@@ -470,7 +474,7 @@ export default function CalendarioPage() {
       alive = false;
       clearTimeout(timer);
     };
-  }, [selected, style, version, isA4, isParede, footMm, artWidthMm, artHeightMm, paredeLayout, sideArtWidthMm, scrimMm, showTitle, showYear, year, placements, paredeHeaderSlot, yearColor]);
+  }, [selected, style, version, isA4, isParede, footMm, artWidthMm, artHeightMm, paredeLayout, sideArtWidthMm, scrimMm, showTitle, showYear, year, placements, paredeHeaderSlot, yearColor, curveMm]);
 
   const handleExtractColor = () => {
     // No A4 único a referência é a arte da frente; nos 13 cartões, a do painel aberto.
@@ -561,6 +565,7 @@ export default function CalendarioPage() {
           yearColor,
           headerArt: paredeHeaderSlot ? (artsRef.current[1] ?? null) : null,
           headerPlacement: placements[1],
+          curveMm,
         });
         setExportProgress(60);
         await tick();
@@ -1037,6 +1042,42 @@ export default function CalendarioPage() {
                 <p className="text-xs text-muted-foreground">
                   Padrão de {PAREDE_SIDE_W_DEFAULT_MM} mm. Mais larga = mais arte e meses menores;
                   mais estreita = meses maiores e mais legíveis de longe.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
+          {isParede && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Envergadura da curva no rodapé da arte</CardTitle>
+                <CardDescription>
+                  A borda da arte que enfrenta os meses desce no centro, em arco suave — como no
+                  modelo de açaíteria. Vale para todos os layouts do parede.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-2">
+                <input
+                  id="curve-range"
+                  type="range"
+                  min={0}
+                  max={PAREDE_CURVE_MAX_MM}
+                  step={1}
+                  value={curveMm}
+                  onChange={(e) => setCurveMm(Number(e.target.value))}
+                  className="w-full accent-primary"
+                  aria-label="Envergadura da curva no rodapé da arte em milímetros"
+                />
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>0 mm (borda reta)</span>
+                  <span className="text-sm font-semibold text-foreground">
+                    {fmtMm(curveMm)} mm
+                  </span>
+                  <span>{PAREDE_CURVE_MAX_MM} mm</span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Padrão de 0 mm = borda reta, como sempre. Os 12 meses descem junto com o arco —
+                  nada da arte invade a grade em nenhuma regulagem.
                 </p>
               </CardContent>
             </Card>
