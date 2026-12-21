@@ -466,17 +466,19 @@ function drawParedeHeader(
   art: HTMLCanvasElement | null,
   placement: ArtPlacement,
   yearColor?: string | null,
+  curvePx = 0,
 ): void {
   // Arte do cabeçalho (Task 42): segunda arte quadrada no lugar do bloco,
   // com o MESMO posicionamento do editor (arraste/zoom/girar). Clipe ao bloco:
-  // em cover com zoom a arte transbordaria para os meses.
+  // em cover com zoom a arte transbordaria para os meses. Com envergadura
+  // (Task 44) o bloco curva IGUAL à arte do canto: recorte pelo caminho do
+  // arco e caixa estendida no sentido da curva — a barriga nunca fica branca.
   if (art) {
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(blockX, blockY, blockW, blockH);
-    ctx.clip();
     ctx.translate(blockX, blockY);
-    const rect = computeArtRect(art, { width: blockW, height: blockH }, placement);
+    bandPath(ctx, blockW, blockH, curvePx, "bottom");
+    ctx.clip();
+    const rect = computeArtRect(art, { width: blockW, height: blockH + curvePx }, placement);
     drawArtRotated(ctx, art, rect, placement.rot ?? 0);
     ctx.restore();
     return;
@@ -485,10 +487,16 @@ function drawParedeHeader(
   const corAno = yearColor || style.accentColor;
   ctx.save();
 
-  // Painel: tinta bem leve da cor dos meses sobre o branco da folha.
+  // Painel: tinta bem leve da cor dos meses sobre o branco da folha — com
+  // envergadura, preenche o CAMINHO do arco para a base do painel acompanhar
+  // a mesma curva da arte do canto (com 0 mm o caminho é o próprio retângulo).
   ctx.globalAlpha = 0.055;
   ctx.fillStyle = style.monthColor;
-  ctx.fillRect(blockX, blockY, blockW, blockH);
+  ctx.save();
+  ctx.translate(blockX, blockY);
+  bandPath(ctx, blockW, blockH, curvePx, "bottom");
+  ctx.fill();
+  ctx.restore();
   ctx.globalAlpha = 1;
 
   const cx = blockX + blockW / 2;
@@ -612,6 +620,7 @@ export function composeParedeA4Sheet(
       opts.headerArt ?? null,
       opts.headerPlacement ?? opts.placement,
       opts.yearColor,
+      curvePx,
     );
 
     const topGap = 64;

@@ -33,6 +33,10 @@ slider 0–30 mm (0 = reto) em todos os layouts do parede; a borda que enfrenta
 os meses desce em arco no centro (Bézier quadrática, ponto médio = envergadura)
 e a grade desce junto — validado por pixel na prévia (topo/lado/canto) e no
 PDF (topo, com 'Janeiro' empurrado pelo arco).
+Task 44: o arco ATENDE AS DUAS ARTES do canto — o bloco de cabeçalho (2ª arte
+ou painel tintado de ano/título) curva IGUAL à arte do canto (mesmo caminho de
+Bézier, base do bloco acompanha; ano/título ficam dentro do arco) — validado
+por pixel na prévia (capa azul e tinta na barriga do bloco, canto-direita).
 
 Saídas: /tmp/render/cal-e2e-*.png (prévias), /tmp/cal-a4.pdf, /tmp/cal-teste.pdf,
 /tmp/cal-parede.pdf e /tmp/cal-parede-lado.pdf.
@@ -50,6 +54,10 @@ from playwright.sync_api import sync_playwright
 
 BASE = os.environ.get("CAL_BASE", "http://localhost:3100")
 ARTES = sorted(glob.glob("/tmp/cal-artes/*.jpg"))
+if not ARTES:
+    # O sandbox recicla /tmp: sem artes, set_input_files([]) passa silencioso e
+    # o fluxo inteiro falha de forma confusa — falhe rápido com a causa.
+    sys.exit("E2E sem artes de teste: rode scripts/make_cal_artes.py antes")
 PDF_A4 = "/tmp/cal-a4.pdf"
 PDF_13 = "/tmp/cal-teste.pdf"
 PDF_PAREDE = "/tmp/cal-parede.pdf"
@@ -859,6 +867,29 @@ with sync_playwright() as p:
     ano_sobrou = conta_cor(pag, (660, 150, 1090, 280), "#ff9900", 60)
     checar(ano_sobrou == 0, f"PDF cabeçalho: ano substituído pela arte (0 px laranjas, {ano_sobrou})")
 
+    # Arco na 2ª arte (Task 44): o bloco do cabeçalho curva IGUAL à arte do
+    # canto — a barriga desce no centro do bloco. O upload da capa (quadrada)
+    # re-troca o layout para canto-ESQUERDA (maybeSideLayout), então o bloco
+    # fica à direita: centro x = 1068 + 676 = 1744 @300; base reta em
+    # y = 1004 → 1181 com 15 mm.
+    src_ha_reto = previa.get_attribute("src")
+    page.locator("#curve-range").focus()
+    page.keyboard.press("End")
+    for _ in range(15):  # 30 − 15 = 15 mm
+        page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(900)
+    checar(previa.get_attribute("src") != src_ha_reto, "envergadura 15 mm recompõe a prévia (2ª arte)")
+    px_arco_ha = previa_rgb(1744 / 2480, 1140 / 3508)
+    checar(sum(px_arco_ha) < 690,
+           f"arco atende a 2ª arte: barriga do bloco preenchida pela capa {tuple(px_arco_ha)}")
+    src_ha_15 = previa.get_attribute("src")
+    page.locator("#curve-range").focus()
+    page.keyboard.press("Home")
+    page.wait_for_timeout(900)
+    checar(page.locator("#curve-range").input_value() == "0"
+           and previa.get_attribute("src") != src_ha_15,
+           "voltar a 0 mm restaura a base reta do bloco")
+
     # Desligar: o bloco volta a ano/título e o 2º slot sai da seção Artes.
     src_cab = previa.get_attribute("src")
     page.locator("[data-testid='header-art-switch']").click()
@@ -867,6 +898,30 @@ with sync_playwright() as p:
            "desligar a arte do cabeçalho recompõe o bloco de ano/título")
     checar("Artes (1/1)" in page.locator("main").inner_text(),
            "seção Artes volta a 1/1 sem o cabeçalho")
+
+    # Painel tintado segue o arco (Task 44, arte do cabeçalho desligada):
+    # a barriga do bloco mostra a tinta 5,5% da cor dos meses, não branco puro.
+    # O upload da capa RE-EXTRAIU a paleta (Task 40) — vermelho forte de novo
+    # para a tinta ser visível sobre o branco.
+    set_color_input(page, "#month-color", "#ff0000")
+    page.wait_for_timeout(700)
+    src_tint_reto = previa.get_attribute("src")
+    page.locator("#curve-range").focus()
+    page.keyboard.press("End")
+    for _ in range(15):
+        page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(900)
+    checar(previa.get_attribute("src") != src_tint_reto, "envergadura 15 mm recompõe a prévia (painel)")
+    px_tint_arco = previa_rgb(1744 / 2480, 1160 / 3508)
+    checar(px_tint_arco[0] > 248 and px_tint_arco[1] < 249 and px_tint_arco[2] < 249,
+           f"painel tintado acompanha o arco (barriga do bloco tintada) {tuple(px_tint_arco)}")
+    src_tint_15 = previa.get_attribute("src")
+    page.locator("#curve-range").focus()
+    page.keyboard.press("Home")
+    page.wait_for_timeout(900)
+    checar(page.locator("#curve-range").input_value() == "0"
+           and previa.get_attribute("src") != src_tint_15,
+           "voltar a 0 mm restaura o painel reto")
 
     # Voltar ao topo: slider de altura volta (o layout NÃO re-troca sem upload novo).
     page.locator("[data-testid='layout-topo']").click()

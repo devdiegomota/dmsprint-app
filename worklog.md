@@ -1158,3 +1158,36 @@ cantos/topo-base seguem retos (brancos); PDF do topo com curva: arco no centro,
 cantos brancos e 'Janeiro' EMPURRADO pelo arco (480 px na caixa deslocada);
 voltar a 0 mm restaura a borda reta nos três layouts. tsc/eslint limpos;
 conferência visual: arco idêntico à referência. Amostra: download/amostra-envergadura.pdf.
+
+## Task 44 — Parede A4: o ARCO ATENDE AS DUAS ARTES do canto
+
+**Pergunta do usuário:** "se usar duas artes quadradas no topo, o arco atende
+as duas artes?" — resposta era NÃO: o bloco de cabeçalho (Task 42) recortava a
+2ª arte num retângulo reto e o painel tintado era fillRect reto.
+
+**Implementação:** `drawParedeHeader` recebe `curvePx` e nos dois casos usa o
+MESMO caminho de Bézier da arte do canto (edge "bottom", barriga para baixo):
+(1) com arte do cabeçalho, clipe pelo arco + caixa estendida no sentido da
+curva (`height: blockH + curvePx`) — a barriga nunca fica branca; (2) sem arte,
+o painel 5,5% preenche o CAMINHO do arco (fill do path), então a base do painel
+acompanha a curva e o ano/título (sempre acima da borda) nunca são cortados.
+Com 0 mm o caminho é o próprio retângulo — comportamento idêntico ao anterior.
+
+**Incidente / robustez:** o sandbox reciclou o /tmp e apagou as artes de teste;
+`set_input_files([])` passa silencioso e o E2E falhou de forma confusa (paleta
+vazia, travando em paleta.nth(1)). Confirmado com stash (falha idêntica sem o
+diff) + guardas novas: o E2E agora falha rápido se /tmp/cal-artes estiver
+vazio ("rode scripts/make_cal_artes.py antes").
+
+**Lições de geometria no E2E:** o upload da CAPA (quadrada 900×900) dispara o
+maybeSideLayout e RE-TROCA o layout para canto-esquerda mesmo vindo do canto-
+direita — os pontos de checagem da 2ª arte/painel precisam do bloco À DIREITA
+(centro x = 1744 @300, não 736). Confirmado por sondas de pixel (scripts/
+probe_painel_arco.py, probe_painel_e2e.py): tinta presente até y ≈ 1185 com
+15 mm (esperado 1181) e ano/título intactos.
+
+**E2E 152 checks (eram 146):** capa azul (31,120,180) na barriga do bloco;
+painel tintado (255,241,241) no arco com monthColor #ff0000 re-setado (o
+upload da capa re-extrai a paleta — tinta quase branca sem isso); reset 0 mm
+restaura a base reta. Amostra: download/amostra-duas-artes-arco.pdf (duas
+artes com arcos simétricos, conferência visual OK). tsc/eslint limpos.
